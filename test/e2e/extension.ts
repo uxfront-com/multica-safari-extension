@@ -1,0 +1,88 @@
+import { readFile } from "node:fs/promises";
+
+import { test as base } from "@playwright/test";
+import type { BrowserContext, Page } from "@playwright/test";
+
+import type { Request, TurnedOff } from "../../src/shared/messages.js";
+import { FakeMultica } from "../support/fake-multica.js";
+
+export { expect } from "@playwright/test";
+
+const BACKGROUND_PAGE = "https://extension.example/";
+const TAB_ID = 1;
+
+/** The built extension, running in WebKit with stand-ins for Safari's API and for Multica. */
+export class Extension {
+	readonly multica = new FakeMultica();
+	private readonly background: Page;
+	private readonly page: Page;
+
+	private constructor(background: Page, page: Page) {
+		this.background = background;
+		this.page = page;
+	}
+
+	static async start(context: BrowserContext, page: Page): Promise<Extension> {
+		const background = await context.newPage();
+		const extension = new Extension(background, page);
+		const content = await readFile("dist/content.js", "utf8");
+		const standInSource = await readFile("test/e2e/browser-stand-in.js", "utf8");
+
+		await background.exposeFunction("toNative", (message: { op: "workspaces" }) =>
+			extension.multica.sendNativeMessage("", message),
+		);
+		await background.exposeFunction("toContent", (message: TurnedOff) =>
+			page.evaluate((received) => {
+				standIn.onMessage.emit(received);
+			}, message),
+		);
+		await background.exposeFunction("injectContent", () => page.evaluate(content));
+		await background.exposeFunction("captureTab", async () => {
+			const image = await page.screenshot({ scale: "device" });
+			return `data:image/png;base64,${image.toString("base64")}`;
+		});
+		await page.exposeFunction("toBackground", (message: Request) =>
+			background.evaluate(
+				([received, tab]) => standIn.onMessage.emit(received, { id: "extension", tab })[0],
+				[message, extension.tab()] as const,
+			),
+		);
+		await page.addInitScript({ content: `${standInSource}\ninstallContentBrowser();` });
+
+		// A secure address, since the background script runs in a secure context in Safari too.
+		await background.route(BACKGROUND_PAGE, (route) => route.fulfill({ body: "" }));
+		await background.goto(BACKGROUND_PAGE);
+		await background.evaluate(`${standInSource}\ninstallBackgroundBrowser();`);
+		await background.evaluate(await readFile("dist/background.js", "utf8"));
+		await page.bringToFront();
+
+		page.on("load", () => {
+			void extension.emit("onUpdated", TAB_ID, { status: "complete" }, extension.tab());
+		});
+		return extension;
+	}
+
+	/** Clicks the extension's button in Safari's toolbar. */
+	async clickButton(): Promise<void> {
+		await this.emit("onClicked", this.tab());
+	}
+
+	private tab() {
+		return { active: true, id: TAB_ID, url: this.page.url(), windowId: 1 };
+	}
+
+	private emit(event: "onClicked" | "onUpdated", ...values: Array<unknown>) {
+		return this.background.evaluate(
+			([name, received]) => {
+				standIn[name].emit(...received);
+			},
+			[event, values] as const,
+		);
+	}
+}
+
+export const test = base.extend<{ extension: Extension }>({
+	extension: async ({ context, page }, use) => {
+		await use(await Extension.start(context, page));
+	},
+});

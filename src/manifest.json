@@ -1,8 +1,9 @@
 {
-  "manifest_version": 3,
-  "name": "Multica Review",
-  "version": "0.1.0",
-  "description": "Review the page you're on and send your remarks to a Multica agent.",
-  "permissions": ["nativeMessaging"],
-  "action": { "default_title": "Multica Review", "default_popup": "popup.html" }
+	"manifest_version": 3,
+	"name": "Multica Review",
+	"version": "0.1.0",
+	"description": "Review the page you're on and send your remarks to a Multica agent.",
+	"permissions": ["activeTab", "scripting", "storage", "unlimitedStorage", "nativeMessaging"],
+	"background": { "scripts": ["background.js"], "persistent": false },
+	"action": { "default_title": "Review this page" }
 }

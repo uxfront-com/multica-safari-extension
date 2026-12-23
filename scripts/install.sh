@@ -7,7 +7,6 @@ app_name="Multica Review.app"
 built_app="build/Build/Products/Release/$app_name"
 installed_app="$HOME/Applications/$app_name"
 team_file="app/Local.xcconfig"
-lsregister="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
 if [ ! -f "$team_file" ]; then
   identity=$(security find-identity -v -p codesigning | sed -n 's/.*"\(Apple Development: .*\)"$/\1/p' | head -n 1)
@@ -24,14 +23,12 @@ if [ ! -f "$team_file" ]; then
   echo "DEVELOPMENT_TEAM = $team" > "$team_file"
 fi
 
-xcodebuild -quiet -project "app/Multica Review.xcodeproj" -scheme "Multica Review" \
-  -destination "generic/platform=macOS" -configuration Release -derivedDataPath build build
+pnpm install --frozen-lockfile
+pnpm build:app
 
 mkdir -p "$HOME/Applications"
 rm -rf "$installed_app"
 ditto "$built_app" "$installed_app"
-# Xcode registers the build folder's copy too, and Safari would then see the extension twice.
-"$lsregister" -u "$PWD/$built_app" || true
 open "$installed_app"
 
 echo "Installed $app_name in ~/Applications. Turn it on in Safari, under Settings > Extensions."

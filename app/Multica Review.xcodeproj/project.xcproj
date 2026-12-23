@@ -70,9 +70,9 @@
           "path": "<PROJECT>/Multica Review Extension",
           "name": "Resources",
           "children": [
-            { "path": "../../src/popup.js", "target-membership": [ "Multica Review Extension/resources" ] },
-            { "path": "../../src/popup.html", "target-membership": [ "Multica Review Extension/resources" ] },
-            { "path": "../../src/manifest.json", "target-membership": [ "Multica Review Extension/resources" ] },
+            { "path": "../../dist/background.js", "target-membership": [ "Multica Review Extension/resources" ] },
+            { "path": "../../dist/content.js", "target-membership": [ "Multica Review Extension/resources" ] },
+            { "path": "../../dist/manifest.json", "target-membership": [ "Multica Review Extension/resources" ] },
           ],
         },
         { "path": "SafariWebExtensionHandler.swift", "target-membership": [ "Multica Review Extension/compile-sources" ] },
