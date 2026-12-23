@@ -15,6 +15,8 @@ export interface AreaRemark {
 	kind: "area";
 	id: string;
 	comment: string;
+	/** Where the area was drawn, from the top left of the page. */
+	area: Area;
 }
 
 export type Remark = TextRemark | AreaRemark;
@@ -49,7 +51,7 @@ export interface Option {
 	name: string;
 }
 
-/** A rectangle in CSS pixels, from the top left of what's on screen. */
+/** A rectangle in CSS pixels. */
 export interface Area {
 	x: number;
 	y: number;
@@ -61,12 +63,14 @@ export interface Area {
 export interface Requests {
 	page: { input: object; output: PageView };
 	addText: { input: Omit<TextRemark, "id" | "kind">; output: PageView };
-	addArea: { input: { comment: string; pngBase64: string }; output: PageView };
+	addArea: { input: Omit<AreaRemark, "id" | "kind"> & { pngBase64: string }; output: PageView };
 	editRemark: { input: { id: string; comment: string }; output: PageView };
 	deleteRemark: { input: { id: string }; output: PageView };
 	/** An area remark's screenshot, as base64. */
 	image: { input: { id: string }; output: string };
-	/** Captures an area of what's on screen, as base64. Hide the interface first. */
+	/**
+	 * Captures an area as base64. It counts from the top left of what's on screen. Hide the interface first.
+	 */
 	capture: { input: { area: Area; viewportWidth: number }; output: string };
 	/** `selected` is the site's last choice, when it's still there. */
 	workspaces: { input: object; output: { workspaces: Array<Option>; selected?: string } };
@@ -81,6 +85,8 @@ export interface Requests {
 	};
 	/** An unconfirmed review is sent again to its own target, whatever this one says. */
 	send: { input: Target; output: PageView };
+	/** Sends an unconfirmed review again. It never starts a new one, even if the review has settled since. */
+	retry: { input: object; output: PageView };
 	/** Gives up on an unconfirmed review and unlocks its remarks. The agent may then get it twice. */
 	startOver: { input: object; output: PageView };
 	turnOff: { input: object; output: null };

@@ -1,4 +1,11 @@
-import type { PageView, Remark, SendState, Target, TextRemark } from "../shared/messages.js";
+import type {
+	AreaRemark,
+	PageView,
+	Remark,
+	SendState,
+	Target,
+	TextRemark,
+} from "../shared/messages.js";
 import { siteOf } from "./address.js";
 import { describeFailure, Failure } from "./failure.js";
 import { imageName, reviewMessage } from "./message.js";
@@ -66,7 +73,7 @@ export function createReviews({ callNative, newId, store }: Dependencies) {
 	}
 
 	/** Claims the page's next send, so a second click or a second tab can't start another. */
-	function claim(address: string, target: Target) {
+	function claim(address: string, target: Target | undefined) {
 		return exclusive(address, async () => {
 			if (sending.has(address)) {
 				throw new Failure("already_sending", "This review is being sent.");
@@ -75,6 +82,9 @@ export function createReviews({ callNative, newId, store }: Dependencies) {
 			if (page.send.phase === "unconfirmed") {
 				sending.set(address, page.send.snapshot.remarkIds);
 				return { snapshot: page.send.snapshot };
+			}
+			if (!target) {
+				throw new Failure("nothing_to_retry", "This review isn't waiting for an answer any more.");
 			}
 			if (page.remarks.length === 0) {
 				throw new Failure("nothing_to_send", "There are no remarks to send on this page.");
@@ -88,6 +98,7 @@ export function createReviews({ callNative, newId, store }: Dependencies) {
 			return {
 				chat: chat && sameTarget(chat.target, target) ? chat : undefined,
 				remarks: page.remarks,
+				target,
 			};
 		});
 	}
@@ -173,11 +184,14 @@ export function createReviews({ callNative, newId, store }: Dependencies) {
 	}
 
 	return {
-		addArea(address: string, { comment, pngBase64 }: { comment: string; pngBase64: string }) {
+		addArea(
+			address: string,
+			{ area, comment, pngBase64 }: Omit<AreaRemark, "id" | "kind"> & { pngBase64: string },
+		) {
 			return change(address, async (page) => {
 				const id = newId();
 				await store.saveImage(id, pngBase64);
-				return { ...page, remarks: [...page.remarks, { comment, id, kind: "area" }] };
+				return { ...page, remarks: [...page.remarks, { area, comment, id, kind: "area" }] };
 			});
 		},
 
@@ -221,13 +235,14 @@ export function createReviews({ callNative, newId, store }: Dependencies) {
 			return view(address, await store.page(address));
 		},
 
-		async send(address: string, target: Target): Promise<PageView> {
+		/** Without a target, it only sends an unconfirmed review again. */
+		async send(address: string, target?: Target): Promise<PageView> {
 			const claimed = await claim(address, target);
 			try {
 				if (claimed.snapshot) {
 					await post(address, claimed.snapshot, true);
 				} else {
-					const prepared = await prepare(address, target, claimed.remarks, claimed.chat);
+					const prepared = await prepare(address, claimed.target, claimed.remarks, claimed.chat);
 					if ("refused" in prepared) {
 						await change(address, (page) => ({ ...page, send: prepared.refused }));
 					} else {

@@ -1,22 +1,17 @@
-import { readFile } from "node:fs/promises";
-
-import { expect, test } from "./extension.js";
+import {
+	commentOnArea,
+	commentOnText,
+	expect,
+	LOCAL,
+	markedText,
+	SECURE,
+	serveSecurely,
+	test,
+} from "./extension.js";
 
 const TOOLBAR = "multica-review";
-const LOCAL = "http://localhost:4319/article.html";
-const SECURE = "https://shop.example/article.html";
 
-test.beforeEach(async ({ page }) => {
-	const body = await readFile("test/pages/article.html", "utf8");
-	await page.route("https://shop.example/**", (route) =>
-		route.fulfill({
-			body,
-			contentType: "text/html",
-			// The strictest policy a page can set for styles and scripts of its own.
-			headers: { "Content-Security-Policy": "default-src 'none'" },
-		}),
-	);
-});
+test.beforeEach(({ page }) => serveSecurely(page));
 
 for (const address of [LOCAL, SECURE]) {
 	test(`turns on and off at ${address}, and leaves the page as it was`, async ({
@@ -27,8 +22,10 @@ for (const address of [LOCAL, SECURE]) {
 		const before = await page.content();
 
 		await extension.clickButton();
-		const toolbar = page.locator(TOOLBAR);
+		const toolbar = page.getByRole("toolbar", { name: "Multica Review" });
 		await expect(toolbar).toBeVisible();
+		await commentOnText(page, "2 for 1", "Wrong price");
+		await commentOnArea(page, { height: 60, width: 90, x: 30, y: 200 }, "Empty");
 		await page.mouse.wheel(0, 600);
 		const box = await toolbar.boundingBox();
 		const viewport = page.viewportSize();
@@ -37,6 +34,8 @@ for (const address of [LOCAL, SECURE]) {
 		await extension.clickButton();
 		await expect(toolbar).toHaveCount(0);
 		expect(await page.content()).toBe(before);
+		expect(await markedText(page)).toEqual({ current: [], marks: [] });
+		expect(await page.evaluate(() => document.adoptedStyleSheets.length)).toBe(0);
 
 		await page.evaluate(() => scrollTo(0, 0));
 		await page.locator("#offer").dblclick({ position: { x: 5, y: 5 } });
@@ -61,13 +60,17 @@ test("comes back once after a reload", async ({ extension, page }) => {
 	await expect(page.locator(TOOLBAR)).toHaveCount(1);
 });
 
-test("the page can't reach inside the toolbar", async ({ extension, page }) => {
-	await page.goto(LOCAL);
-	await extension.clickButton();
-	await expect(page.locator(TOOLBAR)).toBeVisible();
-	expect(
-		await page.evaluate(() => document.querySelector("multica-review")?.shadowRoot),
-	).toBeNull();
+test.describe("as it ships", () => {
+	test.use({ rootIsClosed: true });
+
+	test("the page can't reach inside the interface", async ({ extension, page }) => {
+		await page.goto(LOCAL);
+		await extension.clickButton();
+		await expect(page.locator(TOOLBAR)).toBeVisible();
+		expect(
+			await page.evaluate(() => document.querySelector("multica-review")?.shadowRoot),
+		).toBeNull();
+	});
 });
 
 test("adds no second toolbar when Safari reports the page loaded again", async ({
@@ -93,8 +96,7 @@ test("turns off from the page, and stays off after a reload", async ({ extension
 	await page.goto(LOCAL);
 	await extension.clickButton();
 	await expect(page.locator(TOOLBAR)).toBeVisible();
-	const reply = await page.evaluate(() => toBackground({ type: "turnOff" }));
-	expect(reply).toEqual({ ok: true, value: null });
+	await page.getByRole("button", { name: "Turn off review mode" }).click();
 	await expect(page.locator(TOOLBAR)).toHaveCount(0);
 	await page.reload();
 	await extension.reportLoaded();
@@ -108,5 +110,19 @@ test("forgets a closed tab, so its id starts with review mode off", async ({ ext
 	await extension.reportClosed();
 	await page.reload();
 	await extension.reportLoaded();
+	await expect(page.locator(TOOLBAR)).toHaveCount(0);
+});
+
+test("comes back when the page replaces everything it holds", async ({ extension, page }) => {
+	await page.goto(LOCAL);
+	await extension.clickButton();
+	await expect(page.locator(TOOLBAR)).toBeVisible();
+	await page.evaluate(() => {
+		document.documentElement.replaceChildren(document.createElement("body"));
+	});
+	await expect(page.locator(TOOLBAR)).toBeVisible();
+	await extension.clickButton();
+	await expect(page.locator(TOOLBAR)).toHaveCount(0);
+	await page.waitForTimeout(700);
 	await expect(page.locator(TOOLBAR)).toHaveCount(0);
 });

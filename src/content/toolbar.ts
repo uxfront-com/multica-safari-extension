@@ -1,40 +1,61 @@
-const STYLES = `
-:host {
-	all: initial !important;
-	position: fixed !important;
-	inset: auto 0 16px !important;
-	z-index: 2147483647 !important;
-	display: flex !important;
-	justify-content: center !important;
-	pointer-events: none !important;
-	color-scheme: light dark !important;
+import type { PageView } from "../shared/messages.js";
+import { button, element } from "./dom.js";
+
+export type Sheet = "remarks" | "send";
+
+interface Actions {
+	drawArea: () => void;
+	toggle: (sheet: Sheet) => void;
+	turnOff: () => void;
 }
-[role="toolbar"] {
-	padding: 8px 16px;
-	border: 1px solid light-dark(#0003, #fff4);
-	border-radius: 999px;
-	background: light-dark(#fff, #222);
-	color: light-dark(#111, #eee);
-	font: 13px/1.5 system-ui;
-	pointer-events: auto;
-}
-`;
 
-/** Adds the toolbar to the page, and returns a function that removes it. */
-export function showToolbar(): () => void {
-	const host = document.createElement("multica-review");
-	const root = host.attachShadow({ mode: "closed" });
-	// A constructed style sheet, since a page's content security policy can block a style element.
-	const styles = new CSSStyleSheet();
-	styles.replaceSync(STYLES);
-	root.adoptedStyleSheets = [styles];
+export function createToolbar({ drawArea, toggle, turnOff }: Actions) {
+	const count = element("span", { className: "count" });
+	const area = button({}, drawArea, "Comment on an area");
+	const remarks = button({}, () => toggle("remarks"), "Remarks ", count);
+	const send = button({}, () => toggle("send"), "Send");
+	const close = button(
+		{ ariaLabel: "Turn off review mode", className: "close", title: "Turn off review mode" },
+		turnOff,
+		"×",
+	);
+	const buttons = [area, remarks, send, close];
+	const toolbar = element(
+		"div",
+		{ ariaLabel: "Multica Review", className: "toolbar", role: "toolbar" },
+		...buttons,
+	);
 
-	const toolbar = document.createElement("div");
-	toolbar.role = "toolbar";
-	toolbar.ariaLabel = "Multica Review";
-	toolbar.textContent = "Review mode is on";
-	root.append(toolbar);
+	/** The toolbar is one stop for the Tab key, and the arrow keys move inside it. */
+	function setStop(stop: HTMLButtonElement) {
+		for (const each of buttons) {
+			each.tabIndex = each === stop ? 0 : -1;
+		}
+	}
+	setStop(area);
 
-	document.documentElement.append(host);
-	return () => host.remove();
+	return {
+		areaButton: area,
+		element: toolbar,
+		/** Moves the focus for an arrow key, and says whether it did. */
+		key(key: string): boolean {
+			const at = buttons.findIndex((each) => each.matches(":focus"));
+			const step = { ArrowLeft: -1, ArrowRight: 1 }[key];
+			if (at === -1 || step === undefined) {
+				return false;
+			}
+			const next = buttons.at((at + step) % buttons.length);
+			if (next) {
+				setStop(next);
+				next.focus();
+			}
+			return true;
+		},
+		sheetButton: (sheet: Sheet) => (sheet === "remarks" ? remarks : send),
+		update(view: PageView, open: Sheet | undefined) {
+			count.textContent = String(view.remarks.length);
+			remarks.ariaExpanded = String(open === "remarks");
+			send.ariaExpanded = String(open === "send");
+		},
+	};
 }

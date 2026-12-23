@@ -1,5 +1,6 @@
 import type { PageView } from "../../src/shared/messages.js";
 import { expect, test } from "./extension.js";
+import { pixelsOf } from "./pixels.js";
 
 const LOCAL = "http://localhost:4319/article.html";
 
@@ -26,22 +27,13 @@ for (const scale of [1, 2]) {
 				if (!reply.ok) {
 					throw new Error(reply.message);
 				}
-				const picture = new Image();
-				picture.src = `data:image/png;base64,${reply.value}`;
-				await picture.decode();
-				const canvas = document.createElement("canvas");
-				canvas.width = picture.width;
-				canvas.height = picture.height;
-				const context = canvas.getContext("2d");
-				context?.drawImage(picture, 0, 0);
-				const pixels = context?.getImageData(0, 0, picture.width, picture.height).data ?? [];
-				const colors = new Set<string>();
-				for (let at = 0; at < pixels.length; at += 4) {
-					colors.add([pixels[at], pixels[at + 1], pixels[at + 2]].join(","));
-				}
-				return { colors: [...colors], height: picture.height, width: picture.width };
+				return reply.value;
 			});
-			expect(image).toEqual({ colors: ["255,0,0"], height: 80 * scale, width: 120 * scale });
+			expect(await pixelsOf(page, image)).toEqual({
+				colors: ["255,0,0"],
+				height: 80 * scale,
+				width: 120 * scale,
+			});
 		});
 	});
 }
@@ -145,7 +137,12 @@ test("answers every request about remarks and targets", async ({ extension, page
 		return reply.value;
 	};
 	await ask({ after: "", before: "", comment: "Old", quote: "2 for 1", type: "addText" });
-	const added = await ask<PageView>({ comment: "Logo", pngBase64: "iVBORw0", type: "addArea" });
+	const added = await ask<PageView>({
+		area: { height: 80, width: 120, x: 40, y: 900 },
+		comment: "Logo",
+		pngBase64: "iVBORw0",
+		type: "addArea",
+	});
 	const [text, area] = added.remarks.map((remark) => remark.id);
 	const edited = await ask({ comment: "New", id: text, type: "editRemark" });
 	const image = await ask({ id: area, type: "image" });
