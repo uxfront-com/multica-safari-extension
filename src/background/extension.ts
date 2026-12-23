@@ -60,6 +60,7 @@ export function startBackground(browser: typeof Browser): void {
 		editRemark: ({ address }, input) => reviews.editRemark(address, input),
 		image: (_page, input) => reviews.image(input),
 		page: ({ address }) => reviews.page(address),
+		retry: ({ address }) => reviews.send(address),
 		send: ({ address }, { agentId, projectId, workspaceId }) =>
 			reviews.send(address, { agentId, projectId, workspaceId }),
 		startOver: ({ address }) => reviews.startOver(address),

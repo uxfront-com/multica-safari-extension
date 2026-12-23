@@ -1,17 +1,17 @@
 import { expect, test } from "vitest";
 
-import { background, PAGE, QUOTE } from "../support/background.js";
+import { background, DRAWN, PAGE, QUOTE } from "../support/background.js";
 
 test("keeps text and area remarks after the script restarts", async () => {
 	const app = background();
 	await app.reviews.addText(PAGE, QUOTE);
-	await app.reviews.addArea(PAGE, { comment: "Cut off", pngBase64: "iVBORw0" });
+	await app.reviews.addArea(PAGE, DRAWN);
 
 	const { reviews } = app.restart();
 	const { remarks, send } = await reviews.page(PAGE);
 	expect(remarks).toMatchObject([
 		{ ...QUOTE, kind: "text" },
-		{ comment: "Cut off", kind: "area" },
+		{ area: DRAWN.area, comment: "Cut off", kind: "area" },
 	]);
 	expect(send).toEqual({ phase: "idle" });
 	expect(await reviews.image({ id: remarks[1]?.id ?? "" })).toBe("iVBORw0");
@@ -20,7 +20,7 @@ test("keeps text and area remarks after the script restarts", async () => {
 test("edits one remark, and deletes one with its screenshot", async () => {
 	const { reviews } = background();
 	await reviews.addText(PAGE, QUOTE);
-	const { remarks } = await reviews.addArea(PAGE, { comment: "Cut off", pngBase64: "iVBORw0" });
+	const { remarks } = await reviews.addArea(PAGE, DRAWN);
 	const [text, area] = remarks.map((remark) => remark.id);
 
 	const edited = await reviews.editRemark(PAGE, { comment: "Old price", id: text ?? "" });

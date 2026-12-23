@@ -38,6 +38,8 @@ export const ANSWER_LOST: NativeFailure = {
 	ok: false,
 };
 
+const NOTHING = () => {};
+
 export function answered(status: number): NativeFailure {
 	return {
 		code: "server_refused",
@@ -63,9 +65,21 @@ export class FakeMultica {
 	losesAnswer = false;
 	/** Keeps the next posts without their screenshots. */
 	dropsAttachments = false;
+	/** Lists no projects and no agents. */
+	isEmpty = false;
 	/** Runs before each request is answered. */
 	beforeAnswer: (request: NativeRequest) => Promise<void> | void = () => {};
 	private created = 0;
+
+	/** Holds back the answers to some requests, and returns a function that lets them go. */
+	hold(isHeld: (request: NativeRequest) => boolean): () => void {
+		let letGo = NOTHING;
+		const released = new Promise<void>((resolve) => {
+			letGo = resolve;
+		});
+		this.beforeAnswer = (request) => (isHeld(request) ? released : undefined);
+		return letGo;
+	}
 
 	requestsFor<K extends Operation>(op: K): Array<Extract<NativeRequest, { op: K }>> {
 		return this.requests.filter(
@@ -95,6 +109,9 @@ export class FakeMultica {
 		},
 		sendMessage: (post) => this.accept({ ...post, op: "sendMessage" }),
 		targets: ({ workspaceId }) => {
+			if (this.isEmpty) {
+				return { ok: true, value: { agents: [], projects: [] } };
+			}
 			const { agents, projects } = workspaceId === STUDIO.id ? STUDIO : LAB;
 			return { ok: true, value: { agents, projects } };
 		},

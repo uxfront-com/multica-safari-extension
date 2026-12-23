@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import { reviewMessage } from "../../src/background/message.js";
 import type { Remark } from "../../src/shared/messages.js";
-import { PAGE } from "../support/background.js";
+import { DRAWN, PAGE } from "../support/background.js";
 
 const TEXT: Remark = {
 	after: "",
@@ -12,7 +12,7 @@ const TEXT: Remark = {
 	kind: "text",
 	quote: "2 for 1",
 };
-const AREA: Remark = { comment: "The logo is cut off", id: "b", kind: "area" };
+const AREA: Remark = { area: DRAWN.area, comment: "The logo is cut off", id: "b", kind: "area" };
 
 test("holds each remark's comment, the page's address and the quote or image name", () => {
 	const message = reviewMessage(PAGE, [TEXT, AREA]);

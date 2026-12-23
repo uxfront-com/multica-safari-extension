@@ -1,14 +1,14 @@
 import { expect, test } from "vitest";
 
 import type { NativeFailure } from "../../src/background/native.js";
-import { background, PAGE, QUOTE, TARGET } from "../support/background.js";
+import { background, DRAWN, PAGE, QUOTE, TARGET } from "../support/background.js";
 import { ANSWER_LOST, answered, UNREACHABLE } from "../support/fake-multica.js";
 
 /** A page with one text and one area remark. */
 async function review() {
 	const app = background();
 	await app.reviews.addText(PAGE, QUOTE);
-	const { remarks } = await app.reviews.addArea(PAGE, { comment: "Cut off", pngBase64: "iVBORw0" });
+	const { remarks } = await app.reviews.addArea(PAGE, DRAWN);
 	const ids = remarks.map((remark) => remark.id);
 	return { ...app, ids, textId: ids[0] ?? "" };
 }
@@ -285,4 +285,16 @@ test("remembers the target even when the send is refused", async () => {
 	multica.failures.set("upload", UNREACHABLE);
 	await reviews.send(PAGE, TARGET);
 	expect(await store.choice("https://shop.example")).toEqual(TARGET);
+});
+
+test("a retry repeats an unconfirmed review, and never sends one that has settled", async () => {
+	const { multica, reviews } = await review();
+	await expect(reviews.send(PAGE)).rejects.toThrow("isn't waiting");
+	multica.losesAnswer = true;
+	await reviews.send(PAGE, TARGET);
+
+	expect((await reviews.send(PAGE)).send.phase).toBe("sent");
+	await reviews.addText(PAGE, QUOTE);
+	await expect(reviews.send(PAGE)).rejects.toThrow("isn't waiting");
+	expect(multica.held.size).toBe(1);
 });
