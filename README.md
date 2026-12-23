@@ -1,0 +1,1 @@
+# Multica Safari Extension
