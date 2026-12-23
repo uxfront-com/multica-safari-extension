@@ -1,5 +1,6 @@
 import type { TurnedOff } from "../shared/messages.js";
-import { showToolbar } from "./toolbar.js";
+import { ask } from "./ask.js";
+import { showInterface } from "./interface.js";
 
 declare global {
 	/** Set while review mode is on in this page, since Safari can run this script more than once. */
@@ -8,13 +9,13 @@ declare global {
 
 if (!globalThis.multicaReviewIsOn) {
 	globalThis.multicaReviewIsOn = true;
-	const removeToolbar = showToolbar();
+	const removeInterface = showInterface(ask);
 	const turnOff = (message: unknown) => {
 		if (!isTurnedOff(message)) {
 			return;
 		}
 		browser.runtime.onMessage.removeListener(turnOff);
-		removeToolbar();
+		removeInterface();
 		globalThis.multicaReviewIsOn = false;
 	};
 	browser.runtime.onMessage.addListener(turnOff);

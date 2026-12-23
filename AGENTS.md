@@ -10,7 +10,7 @@ This file is the entry point for any agent or new contributor.
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `src/shared/`           | The types that cross between the scripts. `messages.ts` lists every request the content script can make.                                                                                                           |
 | `src/background/`       | The background script. It holds the remarks, each site's last choice and review mode, captures the page and sends reviews. `extension.ts` wires it to Safari, and the other files take what they use as arguments. |
-| `src/content/`          | The script added to a page in review mode. It draws the interface, and has only an empty toolbar for now.                                                                                                          |
+| `src/content/`          | The script added to a page in review mode. `interface.ts` holds what's open and connects the parts, `quote.ts` finds text on the page, and each other file is one part of the interface.                           |
 | `native/MulticaBridge/` | A Swift package, and the only code that reads the sign-in or talks to Multica.                                                                                                                                     |
 | `app/`                  | The Xcode project: the app Safari requires, and an extension that passes messages to `MulticaBridge`. It copies the scripts from `dist/`.                                                                          |
 | `scripts/`              | `install.sh` builds, signs and installs the app. `build-app.sh` only builds it.                                                                                                                                    |
@@ -44,6 +44,9 @@ pnpm format                                                      # rewrites the 
 - **The native part does five operations** (`Operation.swift`), and refuses anything else. `src/background/native.ts` has the same list in TypeScript, so change both together.
 - **Only `src/background/reviews.ts` decides how a send ended:** sent, refused or unconfirmed. The native part reports `delivery` as `refused` only when Multica can't have received the request or answered 4xx.
 - **An unconfirmed review never changes.** It's sent again with the same chat, content and submission id, so Multica holds it once.
+- **The interface leaves the page as it found it.** It lives in one closed shadow root, marks text with highlights instead of elements, and takes everything away when review mode ends.
+- **Only a person can press a button.** Make buttons with `button` in `dom.ts`, which ignores clicks a page's script made.
+- **Keys are handled in one place,** `onKeyDown` in `interface.ts`. It runs before the page's own listeners and keeps the interface's keys from them, so a key listener on an element inside never runs.
 - **The manifest never gets** `externally_connectable`, `web_accessible_resources` or access to every site. A test checks it.
 - **Everything here is public.** No real token, server address, workspace name or team id goes in a file, a fixture or a commit.
 - **Edit the project file by hand or in Xcode.** Format it with `xcrun xcprojformatter --update "app/Multica Review.xcodeproj"`. A new file in `dist/` has to be added to it.
