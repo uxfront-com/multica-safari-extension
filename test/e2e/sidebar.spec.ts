@@ -1,4 +1,5 @@
 import { commentOnArea, commentOnText, expect, LOCAL, markedText, test } from "./extension.js";
+import { showsMark } from "./pixels.js";
 
 test.beforeEach(async ({ extension, page }) => {
 	await page.goto(LOCAL);
@@ -39,6 +40,25 @@ test("scrolls to a remark's mark, and makes it stand out", async ({ page }) => {
 	await items.nth(0).getByRole("button").first().click();
 	expect((await markedText(page)).current).toEqual(["2 for 1"]);
 	await expect(page.locator(".crop.current")).toHaveCount(0);
+});
+
+test("a text mark stays painted through a capture, a selection and a redraw nearby", async ({
+	page,
+}) => {
+	await page.evaluate(() => getSelection()?.removeAllRanges());
+	expect(await showsMark(page)).toBe(true);
+	await page.getByRole("button", { name: "Remarks 2" }).click();
+	const items = page.getByRole("region", { name: "Remarks" }).getByRole("listitem");
+	await items.nth(0).getByRole("button").first().click();
+	await expect.poll(() => showsMark(page)).toBe(false);
+	await items.nth(1).getByRole("button").first().click();
+	expect(await showsMark(page)).toBe(true);
+	await page.evaluate(() => document.querySelector("main")?.append("More text"));
+	await page.waitForTimeout(700);
+	expect(await showsMark(page)).toBe(true);
+	await page.getByRole("button", { name: "Delete remark 2" }).click();
+	await expect(items).toHaveCount(1);
+	expect(await showsMark(page)).toBe(true);
 });
 
 test("an area's mark stays over its place when the page scrolls", async ({ page }) => {

@@ -37,28 +37,39 @@ export function createTextMarks() {
 		},
 		/** Marks one range more strongly than the others, or none. */
 		setCurrent(range: Range | undefined) {
+			if (range && current.has(range)) {
+				return;
+			}
 			current.clear();
 			if (range) {
 				current.add(range);
 			}
 		},
 		show,
-		/** Finds each text remark's quote on the page as it is now, and marks it. */
+		/**
+		 * Finds each text remark's quote on the page as it is now, and marks it. A mark that's still right stays
+		 * untouched, since WebKit can drop one from the screen for a moment when it's removed and added again.
+		 */
 		update(remarks: ReadonlyArray<Remark>) {
 			const texts = remarks.filter((remark) => remark.kind === "text");
-			ranges = new Map();
-			marks.clear();
-			if (texts.length === 0) {
-				return;
-			}
-			const page = readPage();
+			const page = texts.length > 0 ? readPage() : undefined;
+			const found = new Map<string, Range>();
 			for (const remark of texts) {
-				const range = findQuote(page, remark);
+				const range = page && findQuote(page, remark);
 				if (range) {
-					ranges.set(remark.id, range);
-					marks.add(range);
+					const before = ranges.get(remark.id);
+					found.set(remark.id, before && isSame(before, range) ? before : range);
 				}
 			}
+			for (const [id, range] of ranges) {
+				if (found.get(id) !== range) {
+					marks.delete(range);
+				}
+			}
+			for (const range of found.values()) {
+				marks.add(range);
+			}
+			ranges = found;
 		},
 	};
 }
@@ -66,4 +77,13 @@ export function createTextMarks() {
 function hide() {
 	CSS.highlights.delete(MARK);
 	CSS.highlights.delete(CURRENT);
+}
+
+function isSame(one: Range, other: Range): boolean {
+	return (
+		one.startContainer === other.startContainer &&
+		one.startOffset === other.startOffset &&
+		one.endContainer === other.endContainer &&
+		one.endOffset === other.endOffset
+	);
 }

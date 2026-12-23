@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 
 import { answered, UNREACHABLE } from "../support/fake-multica.js";
 import { commentOnArea, commentOnText, expect, LOCAL, test } from "./extension.js";
+import { showsMark } from "./pixels.js";
 
 const panel = (page: Page) => page.getByRole("region", { name: "Send" });
 const link = (page: Page) => panel(page).getByRole("link", { name: "Open the chat in Multica" });
@@ -46,6 +47,7 @@ test("locks an unconfirmed review, and Retry sends the same one", async ({ exten
 	await panel(page).getByRole("button", { name: "Send 1 remark" }).click();
 	await expect(panel(page)).toContainText("Multica didn't answer in time.");
 	await expect(panel(page).getByRole("list", { name: "Locked remarks" })).toHaveText("Wrong price");
+	expect(await showsMark(page)).toBe(true);
 
 	await commentOnText(page, "Sunday", "Which one?");
 	await page.reload();
@@ -84,6 +86,7 @@ test("locks the remarks while it sends, also after a reload, then shows the end"
 	await panel(page).getByRole("button", { name: "Send 1 remark" }).click();
 	await expect(panel(page)).toContainText("Sending 1 remark…");
 	await expect(panel(page).getByRole("button")).toHaveCount(0);
+	expect(await showsMark(page)).toBe(true);
 	await expect.poll(() => extension.multica.requestsFor("createChat")).toHaveLength(1);
 
 	await page.reload();
@@ -91,6 +94,27 @@ test("locks the remarks while it sends, also after a reload, then shows the end"
 	await expect(page.getByRole("button", { name: "Edit remark 1" })).toBeDisabled();
 	await page.getByRole("button", { name: "Send", exact: true }).click();
 	await expect(panel(page)).toContainText("Sending 1 remark…");
+	release();
+	await expect(link(page)).toBeVisible();
+});
+
+test("keeps the marks painted through a refusal and the next send", async ({ extension, page }) => {
+	await page.evaluate(() => getSelection()?.removeAllRanges());
+	await commentOnArea(page, { height: 60, width: 90, x: 30, y: 200 }, "Too empty");
+	await page.evaluate(() => {
+		Object.assign(globalThis, { first: [...(CSS.highlights.get("multica-review") ?? [])][0] });
+	});
+	extension.multica.failures.set("createChat", UNREACHABLE);
+	await panel(page).getByRole("button", { name: "Send 2 remarks" }).click();
+	await expect(panel(page)).toContainText("Nothing was sent");
+	expect(await showsMark(page)).toBe(true);
+	extension.multica.failures.clear();
+	const release = extension.multica.hold(({ op }) => op === "createChat");
+	await panel(page).getByRole("button", { name: "Send 2 remarks" }).click();
+	await expect(panel(page)).toContainText("Sending 2 remarks…");
+	expect(await showsMark(page)).toBe(true);
+	// A mark that's replaced can flicker, which a screenshot sees only sometimes.
+	expect(await page.evaluate("CSS.highlights.get('multica-review').has(first)")).toBe(true);
 	release();
 	await expect(link(page)).toBeVisible();
 });
