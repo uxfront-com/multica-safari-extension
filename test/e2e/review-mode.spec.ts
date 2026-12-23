@@ -78,7 +78,7 @@ test("adds no second toolbar when Safari reports the page loaded again", async (
 	await extension.clickButton();
 	await expect(page.locator(TOOLBAR)).toHaveCount(1);
 	await extension.reportLoaded();
-	await expect.poll(() => page.locator(TOOLBAR).count()).toBe(1);
+	expect(await page.locator(TOOLBAR).count()).toBe(1);
 });
 
 test("turns on again after it was turned off", async ({ extension, page }) => {

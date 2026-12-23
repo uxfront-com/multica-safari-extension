@@ -19,6 +19,7 @@ export class Extension {
 	tabIsActive = true;
 	/** The id that messages from the page's script carry. */
 	senderId = "extension";
+	private readonly injections: Array<Promise<unknown>> = [];
 	private readonly background: Page;
 	private readonly page: Page;
 
@@ -41,7 +42,11 @@ export class Extension {
 				standIn.onMessage.emit(received);
 			}, message),
 		);
-		await background.exposeFunction("injectContent", () => page.evaluate(content));
+		await background.exposeFunction("injectContent", () => {
+			const injection = page.evaluate(content);
+			extension.injections.push(injection);
+			return injection;
+		});
 		await background.exposeFunction("captureWindow", async (windowId?: number) => {
 			if (windowId !== WINDOW_ID) {
 				throw new Error("Captured another window");
@@ -90,13 +95,22 @@ export class Extension {
 		return { active: this.tabIsActive, id: TAB_ID, url: this.page.url(), windowId: WINDOW_ID };
 	}
 
-	private emit(event: "onClicked" | "onRemoved" | "onUpdated", ...values: Array<unknown>) {
-		return this.background.evaluate(
-			([name, received]) => {
+	/** Emits an event, then waits for the script it may have added, so a test can also check for none. */
+	private async emit(
+		event: "onClicked" | "onRemoved" | "onUpdated",
+		...values: Array<unknown>
+	): Promise<void> {
+		await this.background.evaluate(
+			async ([name, received]) => {
 				standIn[name].emit(...received);
+				// The stand-ins answer in microtasks, so by the next task the script has been asked for.
+				await new Promise((resolve) => {
+					setTimeout(resolve);
+				});
 			},
 			[event, values] as const,
 		);
+		await Promise.all(this.injections);
 	}
 }
 
