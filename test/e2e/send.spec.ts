@@ -243,6 +243,20 @@ test("a send whose answer is lost isn't called unsent on another page", async ({
 	);
 });
 
+test("a long address stays inside its notice", async ({ extension, page }) => {
+	await page.evaluate(() => history.pushState({}, "", `/${"long".repeat(400)}`));
+	await expect(page.getByRole("button", { name: "Remarks 0" })).toBeVisible();
+	await commentOnText(page, "Sunday", "On a long address");
+	const release = extension.multica.hold(({ op }) => op === "createChat");
+	await panel(page).getByRole("button", { name: "Send 1 remark" }).click();
+	await page.evaluate(() => history.pushState({}, "", "/other"));
+	await expect(page.getByRole("button", { name: "Remarks 0" })).toBeVisible();
+	extension.multica.failures.set("createChat", UNREACHABLE);
+	release();
+	await expect(notice(page)).toBeInViewport({ ratio: 1 });
+	expect(await notice(page).evaluate((box) => box.scrollWidth - box.clientWidth)).toBe(0);
+});
+
 test("a failed capture stays told during a send, until the next action", async ({
 	extension,
 	page,

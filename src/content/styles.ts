@@ -109,6 +109,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 	left: 50%;
 	width: max-content;
 	max-width: min(420px, calc(100vw - 16px));
+	max-height: 40vh;
+	overflow: auto;
 	padding: 10px 14px;
 	border-color: var(--alarm);
 	border-radius: 10px;
@@ -132,7 +134,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .quiet { color: var(--soft); }
 .problem { color: var(--alarm); font-weight: 500; }
 .done { font-weight: 600; }
-.comment, .problem, .locked li, blockquote, .subject { overflow-wrap: anywhere; }
+.comment, .notice, .problem, .locked li, blockquote, .subject { overflow-wrap: anywhere; }
 .comment, .locked li { white-space: pre-wrap; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .shortcut { color: var(--soft); font: 12px/1 system-ui, sans-serif; }
