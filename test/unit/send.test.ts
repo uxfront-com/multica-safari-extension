@@ -267,3 +267,22 @@ test("a native part that breaks off while posting leaves the review unconfirmed"
 	};
 	expect((await reviews.send(PAGE, TARGET)).send).toMatchObject({ phase: "unconfirmed" });
 });
+
+test("deletes the screenshots once they're sent, and keeps them until then", async () => {
+	const { ids, multica, reviews } = await review();
+	const id = ids[1] ?? "";
+	multica.failures.set("sendMessage", UNREACHABLE);
+	await reviews.send(PAGE, TARGET);
+	expect(await reviews.image({ id })).toBe("iVBORw0");
+
+	multica.failures.clear();
+	await reviews.send(PAGE, TARGET);
+	await expect(reviews.image({ id })).rejects.toThrow("missing");
+});
+
+test("remembers the target even when the send is refused", async () => {
+	const { multica, reviews, store } = await review();
+	multica.failures.set("upload", UNREACHABLE);
+	await reviews.send(PAGE, TARGET);
+	expect(await store.choice("https://shop.example")).toEqual(TARGET);
+});

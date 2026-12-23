@@ -38,8 +38,9 @@ globalThis.installContentBrowser = () => {
 globalThis.installBackgroundBrowser = () => {
 	const onClicked = createEvent();
 	const onMessage = createEvent();
+	const onRemoved = createEvent();
 	const onUpdated = createEvent();
-	globalThis.standIn = { onClicked, onMessage, onUpdated };
+	globalThis.standIn = { onClicked, onMessage, onRemoved, onUpdated };
 	globalThis.browser = {
 		action: { onClicked },
 		runtime: {
@@ -50,9 +51,9 @@ globalThis.installBackgroundBrowser = () => {
 		scripting: { executeScript: () => globalThis.injectContent() },
 		storage: { local: createArea(), session: createArea() },
 		tabs: {
-			captureVisibleTab: () => globalThis.captureTab(),
-			get: async () => ({ active: true }),
-			onRemoved: createEvent(),
+			captureVisibleTab: (windowId) => globalThis.captureWindow(windowId),
+			get: (tabId) => globalThis.getTab(tabId),
+			onRemoved,
 			onUpdated,
 			sendMessage: (_tabId, message) => globalThis.toContent(message),
 		},

@@ -76,12 +76,38 @@ import Testing
         #expect(server.requests.count >= 1)
     }
 
-    @Test func reportsAnUnknownDeliveryWhenTheAnswerTakesTooLong() async throws {
+    /// The other limit is far longer in each case, so the call ends early only if it uses its own.
+    @Test(arguments: [
+        ("sendMessage", MulticaAPI.Timeouts(call: 0.3, upload: 30)),
+        ("upload", MulticaAPI.Timeouts(call: 30, upload: 0.3)),
+    ])
+    func givesUpWhenTheAnswerTakesTooLong(op: String, timeouts: MulticaAPI.Timeouts) async throws {
         let server = try await StubServer { _ in .silence }
         try fixture.signIn(to: server.address)
-        let reply = await fixture.reply(to: sendMessage, timeouts: .init(call: 0.3, upload: 0.3))
+        let start = ContinuousClock.now
+        let reply = await fixture.reply(to: op == "upload" ? upload : sendMessage, timeouts: timeouts)
+        #expect(ContinuousClock.now - start < .seconds(10))
         #expect(reply.code == "answer_lost")
         #expect(reply.delivery == "unknown")
+    }
+
+    @Test func waits15SecondsForACallAnd60ForAnUpload() {
+        let timeouts = MulticaAPI.Timeouts()
+        #expect(timeouts.call == 15)
+        #expect(timeouts.upload == 60)
+    }
+
+    @Test func reportsOnlyTheAttachmentsMulticaKept() async throws {
+        let server = try await StubServer { _ in .json(201, #"{"message_id":"x","attachment_ids":[]}"#) }
+        try fixture.signIn(to: server.address)
+        #expect(await fixture.reply(to: sendMessage).value["attachmentIds"] as? [String] == [])
+    }
+
+    @Test func reportsARefusalWhenTheServerCannotBeFound() async throws {
+        try fixture.signIn(to: "https://multica.invalid")
+        let reply = await fixture.reply(to: sendMessage)
+        #expect(reply.code == "server_unreachable")
+        #expect(reply.delivery == "refused")
     }
 
     @Test(arguments: [500, 502, 503])

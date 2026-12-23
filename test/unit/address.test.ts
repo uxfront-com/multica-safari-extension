@@ -9,6 +9,7 @@ test.each([
 	["https://app.example/#", "https://app.example/"],
 	["https://app.example/#settings/", "https://app.example/"],
 	["http://localhost:3000/a#b", "http://localhost:3000/a"],
+	["https://user:secret@shop.example/cart", "https://shop.example/cart"],
 ])("keeps the remarks of %s under %s", (url, address) => {
 	expect(pageAddress(url)).toBe(address);
 });

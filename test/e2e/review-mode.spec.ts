@@ -69,3 +69,44 @@ test("the page can't reach inside the toolbar", async ({ extension, page }) => {
 		await page.evaluate(() => document.querySelector("multica-review")?.shadowRoot),
 	).toBeNull();
 });
+
+test("adds no second toolbar when Safari reports the page loaded again", async ({
+	extension,
+	page,
+}) => {
+	await page.goto(LOCAL);
+	await extension.clickButton();
+	await expect(page.locator(TOOLBAR)).toHaveCount(1);
+	await extension.reportLoaded();
+	await expect.poll(() => page.locator(TOOLBAR).count()).toBe(1);
+});
+
+test("turns on again after it was turned off", async ({ extension, page }) => {
+	await page.goto(LOCAL);
+	for (const count of [1, 0, 1, 0]) {
+		await extension.clickButton();
+		await expect(page.locator(TOOLBAR)).toHaveCount(count);
+	}
+});
+
+test("turns off from the page, and stays off after a reload", async ({ extension, page }) => {
+	await page.goto(LOCAL);
+	await extension.clickButton();
+	await expect(page.locator(TOOLBAR)).toBeVisible();
+	const reply = await page.evaluate(() => toBackground({ type: "turnOff" }));
+	expect(reply).toEqual({ ok: true, value: null });
+	await expect(page.locator(TOOLBAR)).toHaveCount(0);
+	await page.reload();
+	await extension.reportLoaded();
+	await expect(page.locator(TOOLBAR)).toHaveCount(0);
+});
+
+test("forgets a closed tab, so its id starts with review mode off", async ({ extension, page }) => {
+	await page.goto(LOCAL);
+	await extension.clickButton();
+	await expect(page.locator(TOOLBAR)).toBeVisible();
+	await extension.reportClosed();
+	await page.reload();
+	await extension.reportLoaded();
+	await expect(page.locator(TOOLBAR)).toHaveCount(0);
+});

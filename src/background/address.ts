@@ -1,6 +1,7 @@
 /**
  * The address a page's remarks are kept under, or `undefined` for a page that can't be reviewed.
- * It drops the fragment, unless it's one that an app uses as a route, like `#/settings`.
+ * It drops the fragment, unless it's one that an app uses as a route, like `#/settings`, and any user name
+ * and password, since the address reaches the agent.
  */
 export function pageAddress(url: string | undefined): string | undefined {
 	if (url === undefined || !URL.canParse(url)) {
@@ -13,6 +14,8 @@ export function pageAddress(url: string | undefined): string | undefined {
 	if (!page.hash.startsWith("#/")) {
 		page.hash = "";
 	}
+	page.username = "";
+	page.password = "";
 	return page.href;
 }
 

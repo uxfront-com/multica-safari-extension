@@ -10,10 +10,15 @@ export { expect } from "@playwright/test";
 
 const BACKGROUND_PAGE = "https://extension.example/";
 const TAB_ID = 1;
+const WINDOW_ID = 5;
 
 /** The built extension, running in WebKit with stand-ins for Safari's API and for Multica. */
 export class Extension {
 	readonly multica = new FakeMultica();
+	/** Whether the page's tab is the front one in its window. */
+	tabIsActive = true;
+	/** The id that messages from the page's script carry. */
+	senderId = "extension";
 	private readonly background: Page;
 	private readonly page: Page;
 
@@ -37,15 +42,19 @@ export class Extension {
 			}, message),
 		);
 		await background.exposeFunction("injectContent", () => page.evaluate(content));
-		await background.exposeFunction("captureTab", async () => {
+		await background.exposeFunction("captureWindow", async (windowId?: number) => {
+			if (windowId !== WINDOW_ID) {
+				throw new Error("Captured another window");
+			}
 			const image = await page.screenshot({ scale: "device" });
 			return `data:image/png;base64,${image.toString("base64")}`;
 		});
+		await background.exposeFunction("getTab", () => extension.tab());
 		await page.exposeFunction("toBackground", (message: Request) =>
-			background.evaluate(
-				([received, tab]) => standIn.onMessage.emit(received, { id: "extension", tab })[0],
-				[message, extension.tab()] as const,
-			),
+			background.evaluate(([received, sender]) => standIn.onMessage.emit(received, sender)[0], [
+				message,
+				{ id: extension.senderId, tab: extension.tab() },
+			] as const),
 		);
 		await page.addInitScript({ content: `${standInSource}\ninstallContentBrowser();` });
 
@@ -57,7 +66,7 @@ export class Extension {
 		await page.bringToFront();
 
 		page.on("load", () => {
-			void extension.emit("onUpdated", TAB_ID, { status: "complete" }, extension.tab());
+			void extension.reportLoaded();
 		});
 		return extension;
 	}
@@ -67,11 +76,21 @@ export class Extension {
 		await this.emit("onClicked", this.tab());
 	}
 
-	private tab() {
-		return { active: true, id: TAB_ID, url: this.page.url(), windowId: 1 };
+	/** Tells the background script that the tab finished loading, as Safari does. */
+	async reportLoaded(): Promise<void> {
+		await this.emit("onUpdated", TAB_ID, { status: "complete" }, this.tab());
 	}
 
-	private emit(event: "onClicked" | "onUpdated", ...values: Array<unknown>) {
+	/** Tells the background script that the tab was closed. */
+	async reportClosed(): Promise<void> {
+		await this.emit("onRemoved", TAB_ID);
+	}
+
+	private tab() {
+		return { active: this.tabIsActive, id: TAB_ID, url: this.page.url(), windowId: WINDOW_ID };
+	}
+
+	private emit(event: "onClicked" | "onRemoved" | "onUpdated", ...values: Array<unknown>) {
 		return this.background.evaluate(
 			([name, received]) => {
 				standIn[name].emit(...received);
