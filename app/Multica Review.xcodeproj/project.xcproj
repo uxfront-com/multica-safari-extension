@@ -38,6 +38,7 @@
         },
         { "path": "Assets.xcassets", "target-membership": [ "Multica Review/resources" ] },
         { "path": "Info.plist" },
+        { "path": "App.entitlements" },
         {
           "kind": "group",
           "path": "Resources",
@@ -109,11 +110,10 @@
       "build-settings": {
         "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
         "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
+        "CODE_SIGN_ENTITLEMENTS": "Multica Review/App.entitlements",
         "COMBINE_HIDPI_IMAGES": "YES",
         "CURRENT_PROJECT_VERSION": "1",
-        "ENABLE_APP_SANDBOX": "YES",
         "ENABLE_HARDENED_RUNTIME": "YES",
-        "ENABLE_OUTGOING_NETWORK_CONNECTIONS": "YES",
         "GENERATE_INFOPLIST_FILE": "YES",
         "INFOPLIST_FILE": "Multica Review/Info.plist",
         "INFOPLIST_KEY_CFBundleDisplayName": "Multica Review",
