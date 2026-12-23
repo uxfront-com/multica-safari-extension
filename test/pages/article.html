@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>Article</title>
+		<style>
+			/* Rules a page can apply to every element, the extension's own included. */
+			* {
+				box-sizing: border-box;
+			}
+			body > *,
+			html > * {
+				display: block;
+			}
+			main {
+				min-height: 2000px;
+			}
+		</style>
+	</head>
+	<body>
+		<main>
+			<h1>Spring offer</h1>
+			<p id="offer">Buy 2 for 1 until Sunday.</p>
+			<button id="buy" onclick="this.textContent = 'Bought'">Buy</button>
+		</main>
+	</body>
+</html>

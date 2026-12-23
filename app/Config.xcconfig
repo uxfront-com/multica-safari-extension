@@ -1,0 +1,8 @@
+// scripts/install.sh writes your team id to Local.xcconfig, which Git ignores.
+#include? "Local.xcconfig"
+
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = Apple Development
+
+// Leaves out get-task-allow, which would let a debugger attach to the process that reads the sign-in.
+CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO
