@@ -112,3 +112,17 @@ test("forgets a closed tab, so its id starts with review mode off", async ({ ext
 	await extension.reportLoaded();
 	await expect(page.locator(TOOLBAR)).toHaveCount(0);
 });
+
+test("comes back when the page replaces everything it holds", async ({ extension, page }) => {
+	await page.goto(LOCAL);
+	await extension.clickButton();
+	await expect(page.locator(TOOLBAR)).toBeVisible();
+	await page.evaluate(() => {
+		document.documentElement.replaceChildren(document.createElement("body"));
+	});
+	await expect(page.locator(TOOLBAR)).toBeVisible();
+	await extension.clickButton();
+	await expect(page.locator(TOOLBAR)).toHaveCount(0);
+	await page.waitForTimeout(700);
+	await expect(page.locator(TOOLBAR)).toHaveCount(0);
+});

@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { test as base } from "@playwright/test";
 import type { BrowserContext, Page, Route } from "@playwright/test";
 
-import type { Area, Request, TurnedOff } from "../../src/shared/messages.js";
+import type { Area, Request, RequestType, TurnedOff } from "../../src/shared/messages.js";
 import { FakeMultica } from "../support/fake-multica.js";
 
 export { expect } from "@playwright/test";
@@ -202,4 +202,33 @@ export async function markedText(
 		),
 	);
 	return { current, marks };
+}
+
+/** Changes how the background script's answers to one type of request reach the page's script. */
+export async function interceptAnswers(
+	page: Page,
+	type: RequestType,
+	{ delay = 0, failure }: { delay?: number; failure?: string },
+): Promise<void> {
+	await page.evaluate(
+		([requestType, wait, message]) => {
+			const send = toBackground;
+			Object.assign(globalThis, {
+				toBackground: async (request: Partial<Request>) => {
+					if (request.type !== requestType) {
+						return send(request);
+					}
+					if (message !== undefined) {
+						return { code: "test", message, ok: false };
+					}
+					const answer = await send(request);
+					await new Promise((resolve) => {
+						setTimeout(resolve, wait);
+					});
+					return answer;
+				},
+			});
+		},
+		[type, delay, failure] as const,
+	);
 }

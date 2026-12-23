@@ -1,4 +1,12 @@
-import { commentOnArea, commentOnText, expect, LOCAL, markedText, test } from "./extension.js";
+import {
+	commentOnArea,
+	commentOnText,
+	expect,
+	LOCAL,
+	markedText,
+	selectText,
+	test,
+} from "./extension.js";
 import { showsMark } from "./pixels.js";
 
 test.beforeEach(async ({ extension, page }) => {
@@ -40,6 +48,64 @@ test("scrolls to a remark's mark, and makes it stand out", async ({ page }) => {
 	await items.nth(0).getByRole("button").first().click();
 	expect((await markedText(page)).current).toEqual(["2 for 1"]);
 	await expect(page.locator(".crop.current")).toHaveCount(0);
+});
+
+test("scrolls to marks far to the side, and deep in a tall paragraph", async ({ page }) => {
+	await page.evaluate(() => {
+		const main = document.querySelector("main");
+		main?.style.setProperty("width", "6000px");
+		main?.insertAdjacentHTML(
+			"beforeend",
+			`<p id="wide" style="white-space:nowrap">${"word ".repeat(600)}WideEnd</p>
+			<p id="tall" style="width:200px">${"word ".repeat(1500)}TallEnd</p><div style="height:1000px"></div>`,
+		);
+		scrollTo(2500, 300);
+	});
+	await commentOnArea(page, { height: 100, width: 200, x: 300, y: 200 }, "Far right");
+	for (const [selector, words] of [
+		["#wide", "WideEnd"],
+		["#tall", "TallEnd"],
+	] as const) {
+		await selectText(page, selector, words);
+		await page.keyboard.press("Alt+KeyC");
+		await page.keyboard.type(words);
+		await page.keyboard.press("Meta+Enter");
+		await expect(page.getByRole("textbox")).toHaveCount(0);
+	}
+	await page.getByRole("button", { name: "Remarks 5" }).click();
+	const items = page.getByRole("region", { name: "Remarks" }).getByRole("listitem");
+	const select = async (index: number) => {
+		await page.evaluate(() => scrollTo(0, 0));
+		await items.nth(index).getByRole("button").first().click();
+	};
+	await select(2);
+	await expect(page.locator(".crop.current")).toBeInViewport({ ratio: 1 });
+	for (const index of [3, 4]) {
+		await select(index);
+		const place = await page.evaluate(() => {
+			const [mark] = CSS.highlights.get("multica-review-current") ?? [];
+			const words = document.createRange();
+			if (mark) {
+				words.setStart(mark.startContainer, mark.startOffset);
+				words.setEnd(mark.endContainer, mark.endOffset);
+			}
+			const { left, top } = words.getBoundingClientRect();
+			return {
+				isInHeight: top > 0 && top < innerHeight - 76,
+				isInWidth: left > 0 && left < innerWidth,
+			};
+		});
+		expect(place).toEqual({ isInHeight: true, isInWidth: true });
+	}
+});
+
+test("shows what another tab changed, once this one is looked at again", async ({ page }) => {
+	await page.evaluate(() =>
+		toBackground({ after: "", before: "", comment: "Elsewhere", quote: "Buy", type: "addText" }),
+	);
+	await expect(page.getByRole("button", { name: "Remarks 2" })).toBeVisible();
+	await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+	await expect(page.getByRole("button", { name: "Remarks 3" })).toBeVisible();
 });
 
 test("a text mark stays painted through a capture, a selection and a redraw nearby", async ({

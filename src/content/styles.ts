@@ -97,6 +97,10 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 .toolbar button { min-height: 36px; border-color: transparent; border-radius: 9px; }
 .toolbar button[aria-expanded="true"] { background: var(--wash); color: var(--pencil); }
+@media (max-width: 380px) {
+	.toolbar { padding: 4px; }
+	.toolbar button { padding: 4px 6px; font-size: 13px; }
+}
 .count { font-variant-numeric: tabular-nums; color: var(--pencil); font-weight: 700; }
 .close { font-size: 20px; line-height: 1; }
 

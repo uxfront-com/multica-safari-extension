@@ -126,3 +126,12 @@ test("a page's own rules and focus trap leave the interface alone", async ({ ext
 	await page.keyboard.press("Alt+KeyC");
 	await expect(page.getByRole("textbox", { name: "Comment on the selected text" })).toBeFocused();
 });
+
+test("the whole toolbar fits a window 320 pixels wide", async ({ extension, page }) => {
+	await page.setViewportSize({ height: 600, width: 320 });
+	await page.goto(LOCAL);
+	await extension.clickButton();
+	for (const button of await page.getByRole("toolbar").getByRole("button").all()) {
+		await expect(button).toBeInViewport({ ratio: 1 });
+	}
+});

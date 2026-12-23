@@ -8,6 +8,7 @@ interface Actions {
 	/** Takes what the page holds after a change. */
 	changed: (view: PageView) => void;
 	announce: (text: string) => void;
+	failed: (error: unknown) => void;
 	/** Whether a comment is open that a send would leave out. */
 	hasUnsaved: () => boolean;
 }
@@ -15,7 +16,7 @@ interface Actions {
 type Loading = "none" | "workspaces" | "targets" | "done" | { problem: string };
 
 /** Chooses where the page's review goes, sends it, and shows how that went. */
-export function createSendPanel({ announce, ask, changed, hasUnsaved }: Actions) {
+export function createSendPanel({ announce, ask, changed, failed, hasUnsaved }: Actions) {
 	const workspace = createChoice("Workspace", () => void loadTargets());
 	const project = createChoice("Project", render);
 	const agent = createChoice("Agent", render);
@@ -30,7 +31,8 @@ export function createSendPanel({ announce, ask, changed, hasUnsaved }: Actions)
 	let loading: Loading = "none";
 	/** Counts the loads, so a slow answer can't replace a newer one. */
 	let loads = 0;
-	let isBusy = false;
+	/** The addresses of the pages whose review this panel is sending. */
+	const pending = new Set<string>();
 	let isStartingOver = false;
 	/** Why the last request itself failed, which the page's send state doesn't hold. */
 	let problem: string | undefined;
@@ -81,24 +83,34 @@ export function createSendPanel({ announce, ask, changed, hasUnsaved }: Actions)
 			}
 		});
 
-	/** Runs a send or a retry, and shows the page as it is afterwards, whatever happened. */
+	/** Runs a send or a retry, and shows how it ended, unless the person has moved on to another page. */
 	async function run(request: () => Promise<PageView>, lockedIds: Array<string>) {
-		if (isBusy) {
+		const { address } = view;
+		if (pending.has(address)) {
 			return;
 		}
-		isBusy = true;
+		pending.add(address);
 		problem = undefined;
 		isStartingOver = false;
 		changed({ ...view, send: { lockedIds, phase: "sending" } });
 		let next: PageView | undefined;
+		let failure: string | undefined;
 		try {
 			next = await request();
 		} catch (error) {
-			problem = reasonOf(error);
-			next = await ask("page", {}).catch(() => ({ ...view, send: { phase: "idle" as const } }));
+			failure = reasonOf(error);
 		}
-		isBusy = false;
-		changed(next);
+		pending.delete(address);
+		if (view.address !== address) {
+			if (next?.send.phase !== "sent") {
+				failed(new Error(`The review of ${address} wasn't sent. Go back to that page to see why.`));
+			}
+			return;
+		}
+		problem = failure;
+		changed(
+			next ?? (await ask("page", {}).catch(() => ({ ...view, send: { phase: "idle" as const } }))),
+		);
 	}
 
 	function send() {
@@ -131,7 +143,8 @@ export function createSendPanel({ announce, ask, changed, hasUnsaved }: Actions)
 			return [quiet("Loading your workspaces…")];
 		}
 		if (typeof loading === "object") {
-			return [alert(loading.problem), again()];
+			// Another workspace may still answer.
+			return [...(workspace.isEmpty() ? [] : [workspace.element]), alert(loading.problem), again()];
 		}
 		if (workspace.isEmpty()) {
 			return [
@@ -263,7 +276,6 @@ export function createSendPanel({ announce, ask, changed, hasUnsaved }: Actions)
 
 	return {
 		element: sheet,
-		isBusy: () => isBusy,
 		/** Shows the panel afresh, with the lists read again. */
 		open() {
 			loading = "none";
@@ -273,10 +285,13 @@ export function createSendPanel({ announce, ask, changed, hasUnsaved }: Actions)
 			loadIfNeeded();
 		},
 		update(next: PageView) {
-			const before = view.send.phase;
+			const before = view;
 			view = next;
 			const { phase } = next.send;
-			if (phase !== before) {
+			if (next.address !== before.address) {
+				problem = undefined;
+				isStartingOver = false;
+			} else if (phase !== before.send.phase) {
 				announce(ANNOUNCEMENTS[phase]);
 				isStartingOver = false;
 			}

@@ -1,4 +1,12 @@
-import { commentOnArea, commentOnText, expect, LOCAL, markedText, test } from "./extension.js";
+import {
+	commentOnArea,
+	commentOnText,
+	expect,
+	interceptAnswers,
+	LOCAL,
+	markedText,
+	test,
+} from "./extension.js";
 
 test("edits, deletes, and lists what's left after a reload", async ({ extension, page }) => {
 	await page.goto(LOCAL);
@@ -45,4 +53,33 @@ test("Escape leaves a comment as it was, and keeps the sidebar open", async ({
 	await page.keyboard.press("Escape");
 	await expect(sidebar).toHaveCount(0);
 	await expect(page.getByRole("button", { name: "Remarks 1" })).toBeFocused();
+});
+
+test("deleting from the keyboard keeps the focus in the sidebar", async ({ extension, page }) => {
+	await page.goto(LOCAL);
+	await extension.clickButton();
+	await commentOnText(page, "2 for 1", "Wrong price");
+	await page.getByRole("button", { name: "Remarks 1" }).click();
+	await page.getByRole("button", { name: "Delete remark 1" }).focus();
+	await page.keyboard.press("Enter");
+	await expect(page.getByRole("button", { name: "Remarks 0" })).toBeVisible();
+	await expect(page.getByRole("region", { name: "Remarks" })).toBeFocused();
+});
+
+test("an answer about the page before leaves the new page's list alone", async ({
+	extension,
+	page,
+}) => {
+	await page.goto(LOCAL);
+	await extension.clickButton();
+	await commentOnText(page, "2 for 1", "First");
+	await commentOnText(page, "Sunday", "Second");
+	await page.getByRole("button", { name: "Remarks 2" }).click();
+	await interceptAnswers(page, "deleteRemark", { delay: 1500 });
+	await page.getByRole("button", { name: "Delete remark 1" }).click();
+	await page.evaluate(() => history.pushState({}, "", "/other"));
+	await expect(page.getByRole("button", { name: "Remarks 0" })).toBeVisible();
+	await commentOnText(page, "until", "On the new page");
+	await page.waitForTimeout(1500);
+	await expect(page.locator(".comment")).toHaveText(["On the new page"]);
 });

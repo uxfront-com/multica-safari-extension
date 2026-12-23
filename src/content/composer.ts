@@ -43,10 +43,6 @@ export function createComposer({ cancel, comment = "", label, save, subject, typ
 		update();
 	}
 
-	field.addEventListener("input", () => {
-		update();
-		typed?.();
-	});
 	update();
 	return {
 		cancel,
@@ -68,5 +64,13 @@ export function createComposer({ cancel, comment = "", label, save, subject, typ
 		/** Whether closing it would lose something. */
 		isChanged: () => field.value.trim() !== comment,
 		submit,
+		/**
+		 * Takes what was typed. The interface calls it, since it keeps the field's events from the page before
+		 * a listener on the field would run.
+		 */
+		typed() {
+			update();
+			typed?.();
+		},
 	};
 }

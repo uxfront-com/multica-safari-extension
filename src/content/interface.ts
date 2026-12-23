@@ -23,7 +23,20 @@ const TOOLBAR_ROOM = 76;
 /** Events that would reach the page's own listeners, like one that closes a menu on any click. */
 const POINTER_EVENTS = ["click", "mousedown", "mouseup", "pointerdown", "pointerup"];
 /** Events the interface keeps from the page before any listener below the window gets them. */
-const KEPT_EVENTS = ["focusin", "focusout", "keypress", "keyup", "paste", "copy", "cut"];
+const KEPT_EVENTS = [
+	"beforeinput",
+	"compositionend",
+	"compositionstart",
+	"compositionupdate",
+	"copy",
+	"cut",
+	"focusin",
+	"focusout",
+	"input",
+	"keypress",
+	"keyup",
+	"paste",
+];
 
 /** What an open comment is about. */
 interface Draft {
@@ -66,8 +79,6 @@ export function showInterface(ask: Ask): () => void {
 		element("span", { className: "shortcut" }, "⌥C"),
 	);
 	commentButton.setAttribute("aria-keyshortcuts", "Alt+C");
-	// Keeps the page's selection while the button is pressed.
-	commentButton.addEventListener("mousedown", (event) => event.preventDefault());
 	const toolbar = createToolbar({
 		drawArea: startDrawing,
 		toggle: (sheet) => (openSheet === sheet ? closeSheet() : showSheet(sheet)),
@@ -77,7 +88,7 @@ export function showInterface(ask: Ask): () => void {
 	});
 	const sidebar = createSidebar({
 		ask,
-		changed: setView,
+		changed,
 		failed: fail,
 		isOnPage: (remark) => remark.kind === "area" || textMarks.rangeOf(remark.id) !== undefined,
 		select,
@@ -85,7 +96,8 @@ export function showInterface(ask: Ask): () => void {
 	const sendPanel = createSendPanel({
 		announce,
 		ask,
-		changed: setView,
+		changed,
+		failed: fail,
 		hasUnsaved: () => draft?.composer.isChanged() === true || sidebar.hasUnsaved(),
 	});
 	const sheets = { remarks: sidebar.element, send: sendPanel.element };
@@ -115,7 +127,7 @@ export function showInterface(ask: Ask): () => void {
 		let lostComment = false;
 		if (view.address !== "" && next.address !== view.address) {
 			// The page moved on without a reload, so what was being written has lost its subject.
-			lostComment = draft?.composer.isChanged() === true;
+			lostComment = draft?.composer.isChanged() === true || sidebar.hasUnsaved();
 			closeDraft();
 			stopDrawing();
 			current = undefined;
@@ -129,6 +141,15 @@ export function showInterface(ask: Ask): () => void {
 		sendPanel.update(view);
 		if (lostComment) {
 			fail("The page changed, so the comment you were writing was closed.");
+		}
+	}
+
+	/** Takes the answer to a change, unless it's about a page the person has left. */
+	function changed(next: PageView) {
+		if (next.address === view.address) {
+			setView(next);
+		} else {
+			refresh();
 		}
 	}
 
@@ -200,16 +221,22 @@ export function showInterface(ask: Ask): () => void {
 	function select(remark: Remark) {
 		current = remark.id;
 		if (remark.kind === "area") {
-			const { height, y } = remark.area;
-			scrollTo({ behavior: "instant", top: y + height / 2 - innerHeight / 2 });
+			const { height, width, x, y } = remark.area;
+			scrollTo({
+				behavior: "instant",
+				left: x + width / 2 - innerWidth / 2,
+				top: y + height / 2 - innerHeight / 2,
+			});
 		} else {
 			const range = textMarks.rangeOf(remark.id);
 			range?.startContainer.parentElement?.scrollIntoView({ behavior: "instant", block: "center" });
-			const top = range?.getBoundingClientRect().top ?? 0;
-			// Its paragraph can be taller than the screen.
-			if (top < 0 || top > innerHeight - TOOLBAR_ROOM) {
-				scrollBy({ behavior: "instant", top: top - innerHeight / 2 });
-			}
+			const { left, top } = range?.getBoundingClientRect() ?? new DOMRect();
+			// Its paragraph can be larger than the screen.
+			scrollBy({
+				behavior: "instant",
+				left: left < 0 || left > innerWidth ? left - innerWidth / 2 : 0,
+				top: top < 0 || top > innerHeight - TOOLBAR_ROOM ? top - innerHeight / 2 : 0,
+			});
 		}
 		showMarks();
 	}
@@ -260,7 +287,7 @@ export function showInterface(ask: Ask): () => void {
 	async function saveDraft(add: () => Promise<PageView>) {
 		const next = await add();
 		closeDraft();
-		setView(next);
+		changed(next);
 		announce(`Saved as remark ${next.remarks.length}`);
 		toolbar.sheetButton("remarks").focus();
 	}
@@ -370,9 +397,13 @@ export function showInterface(ask: Ask): () => void {
 	const isCommentShortcut = ({ altKey, code, ctrlKey, metaKey, shiftKey }: KeyboardEvent) =>
 		code === "KeyC" && altKey && !ctrlKey && !metaKey && !shiftKey && !commentButton.hidden;
 
+	function focusedComposer(): Composer | undefined {
+		const focused = root.activeElement;
+		return draft?.composer.element.contains(focused) ? draft.composer : sidebar.editorAt(focused);
+	}
+
 	/** Does what a key means in the interface, and says whether it meant anything. */
 	function handleKey(event: KeyboardEvent): boolean {
-		const focused = root.activeElement;
 		if (drawing) {
 			if (event.key === "Escape") {
 				stopDrawing();
@@ -385,9 +416,7 @@ export function showInterface(ask: Ask): () => void {
 			commentOnText();
 			return true;
 		}
-		const composer = draft?.composer.element.contains(focused)
-			? draft.composer
-			: sidebar.editorAt(focused);
+		const composer = focusedComposer();
 		if (event.key === "Escape") {
 			if (composer) {
 				composer.cancel();
@@ -411,6 +440,9 @@ export function showInterface(ask: Ask): () => void {
 			(event) => {
 				if (event.target === host) {
 					event.stopImmediatePropagation();
+					if (type === "input") {
+						focusedComposer()?.typed();
+					}
 				}
 			},
 			captured,
@@ -463,11 +495,15 @@ export function showInterface(ask: Ask): () => void {
 	});
 
 	const check = setInterval(() => {
+		if (!host.isConnected) {
+			// The page replaced everything it holds.
+			document.documentElement.append(host);
+		}
 		if (location.href !== href) {
 			href = location.href;
 			refresh();
-		} else if (view.send.phase === "sending" && !sendPanel.isBusy()) {
-			// The send was started before a reload, or in another tab.
+		} else if (view.send.phase === "sending") {
+			// The send may have been started before a reload, or in another tab.
 			refresh();
 		} else if (textChanged && view.remarks.some((remark) => remark.kind === "text")) {
 			textMarks.update(view.remarks);

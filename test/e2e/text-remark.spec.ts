@@ -2,6 +2,7 @@ import type { PageView } from "../../src/shared/messages.js";
 import {
 	commentOnText,
 	expect,
+	interceptAnswers,
 	LOCAL,
 	markedText,
 	SECURE,
@@ -137,6 +138,32 @@ test("marks the same place again when its words repeat, and follows a page that 
 	expect((await markedText(page)).marks).toEqual([]);
 });
 
+test("the words before a quote tell it from its twin", async ({ extension, page }) => {
+	await page.goto(LOCAL);
+	await extension.clickButton();
+	const write = (text: string) =>
+		page.evaluate((next) => {
+			document.querySelector("#offer")?.replaceChildren(next);
+		}, text);
+	await write("Red Sale, Blue Sale");
+	await page.evaluate(() => {
+		const text = document.querySelector("#offer")?.firstChild;
+		if (text) {
+			getSelection()?.setBaseAndExtent(text, 15, text, 19);
+		}
+	});
+	await page.keyboard.press("Alt+KeyC");
+	await page.keyboard.type("Not blue");
+	await page.keyboard.press("Meta+Enter");
+	// What follows the quote now follows its twin.
+	await write("Blue Sale, Red Sale");
+	await expect
+		.poll(() =>
+			page.evaluate(() => [...(CSS.highlights.get("multica-review") ?? [])][0]?.startOffset),
+		)
+		.toBe(5);
+});
+
 test("Escape closes the comment and keeps nothing", async ({ extension, page }) => {
 	await page.goto(LOCAL);
 	await extension.clickButton();
@@ -167,7 +194,7 @@ test("keeps typed keys from the page's own shortcuts", async ({ extension, page 
 	await page.evaluate(() => {
 		const seen: Array<string> = [];
 		Object.assign(globalThis, { seen });
-		for (const type of ["keydown", "keypress", "keyup"]) {
+		for (const type of ["keydown", "keypress", "keyup", "beforeinput", "input"]) {
 			for (const target of [document, document.body, document.documentElement]) {
 				for (const capture of [true, false]) {
 					target.addEventListener(type, () => seen.push(type), { capture });
@@ -209,6 +236,17 @@ test("says so when the page moves on under an open comment", async ({ extension,
 	await expect(page.getByRole("textbox", FIELD)).toHaveCount(0);
 });
 
+test("says so when the page moves on under an open edit", async ({ extension, page }) => {
+	await page.goto(LOCAL);
+	await extension.clickButton();
+	await commentOnText(page, "2 for 1", "Wrong price");
+	await page.getByRole("button", { name: "Remarks 1" }).click();
+	await page.getByRole("button", { name: "Edit remark 1" }).click();
+	await page.keyboard.type(" or not");
+	await page.evaluate(() => history.pushState({}, "", "/other.html"));
+	await expect(page.getByText("The page changed, so the comment")).toBeVisible();
+});
+
 test("a new fragment on the page keeps the open comment", async ({ extension, page }) => {
 	await page.goto(LOCAL);
 	await extension.clickButton();
@@ -220,4 +258,58 @@ test("a new fragment on the page keeps the open comment", async ({ extension, pa
 	});
 	await page.waitForTimeout(1200);
 	await expect(page.getByRole("textbox", FIELD)).toHaveValue("Half wri");
+});
+
+test("a comment that can't be saved stays open, and says why", async ({ extension, page }) => {
+	await page.goto(LOCAL);
+	await extension.clickButton();
+	await interceptAnswers(page, "addText", { failure: "There's no room left." });
+	await selectText(page, "#offer", "2 for 1");
+	await page.keyboard.press("Alt+KeyC");
+	await page.keyboard.type("Wrong price");
+	await page.keyboard.press("Meta+Enter");
+	await expect(page.getByText("There's no room left.")).toBeVisible();
+	await expect(page.getByRole("textbox", FIELD)).toHaveValue("Wrong price");
+	await expect(page.getByRole("button", { name: "Save" })).toBeEnabled();
+});
+
+test("opens beside the text: under it, or over it at the bottom of the screen", async ({
+	extension,
+	page,
+}) => {
+	await page.goto(LOCAL);
+	await extension.clickButton();
+	const offer = page.locator("#offer");
+	const composer = page.locator(".composer");
+	const boxes = async () => {
+		const [text, comment] = [await offer.boundingBox(), await composer.boundingBox()];
+		if (!text || !comment) {
+			throw new Error("Not on screen");
+		}
+		return { comment, text };
+	};
+	await selectText(page, "#offer", "2 for 1");
+	await page.keyboard.press("Alt+KeyC");
+	const under = await boxes();
+	expect(Math.abs(under.comment.y - (under.text.y + under.text.height) - 8)).toBeLessThan(2);
+	await page.keyboard.press("Escape");
+
+	await offer.evaluate((element) => {
+		element.style.cssText = "position:fixed; bottom:90px";
+	});
+	await selectText(page, "#offer", "2 for 1");
+	await page.keyboard.press("Alt+KeyC");
+	const over = await boxes();
+	expect(Math.abs(over.text.y - (over.comment.y + over.comment.height) - 8)).toBeLessThan(2);
+});
+
+test("a page's script can't close a comment with a made-up key", async ({ extension, page }) => {
+	await page.goto(LOCAL);
+	await extension.clickButton();
+	await selectText(page, "#offer", "2 for 1");
+	await page.keyboard.press("Alt+KeyC");
+	await page.locator("multica-review").evaluate((host) => {
+		host.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }));
+	});
+	await expect(page.getByRole("textbox", FIELD)).toBeVisible();
 });

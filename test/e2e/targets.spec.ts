@@ -92,6 +92,31 @@ test("shows that it's loading, and what a workspace lacks", async ({ extension, 
 	await expect(panel).toContainText("This workspace has no projects and no agents.");
 });
 
+test("another workspace can be chosen when one's lists are refused, also after a reload", async ({
+	extension,
+	page,
+}) => {
+	const workspace = page.getByRole("combobox", { name: "Workspace" });
+	const openPanel = () => page.getByRole("button", { name: "Send", exact: true }).click();
+	await openPanel();
+	await workspace.selectOption("Lab");
+	await page.getByRole("button", { name: "Send 1 remark" }).click();
+	await expect(page.getByRole("link", { name: "Open the chat in Multica" })).toBeVisible();
+	await commentOnText(page, "Sunday", "Which one?");
+
+	extension.multica.failures.set("targets", answered(403));
+	await page.reload();
+	await openPanel();
+	await expect(page.getByRole("region", { name: "Send" })).toContainText("Multica answered 403.");
+	await expect(workspace).toHaveValue("workspace-2");
+	await expect(page.getByRole("button", { name: "Send 1 remark" })).toHaveCount(0);
+	extension.multica.failures.clear();
+	await workspace.selectOption("Studio");
+	await page.getByRole("button", { name: "Send 1 remark" }).click();
+	await expect(page.getByRole("link", { name: "Open the chat in Multica" })).toBeVisible();
+	expect(extension.multica.requestsFor("createChat").at(-1)?.workspaceId).toBe("workspace-1");
+});
+
 test("a slow answer for one workspace never fills in for another", async ({ extension, page }) => {
 	await page.getByRole("button", { name: "Send", exact: true }).click();
 	const release = extension.multica.hold(

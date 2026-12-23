@@ -8,6 +8,7 @@ import {
 	expect,
 	LOCAL,
 	markedText,
+	selectText,
 	test,
 } from "./extension.js";
 import { pixelsOf } from "./pixels.js";
@@ -122,6 +123,24 @@ test("turning off during a capture leaves nothing behind", async ({ extension, p
 	expect(await page.evaluate(() => CSS.highlights.size)).toBe(0);
 });
 
+test("a capture that ends on the app's next page opens no comment there", async ({
+	extension,
+	page,
+}) => {
+	await page.goto(LOCAL);
+	await extension.clickButton();
+	await commentOnText(page, "2 for 1", "Wrong price");
+	extension.duringCapture = async () => {
+		await page.evaluate(() => history.pushState({}, "", "/other"));
+		await expect(page.locator(".count")).toHaveText("0");
+	};
+	await drawArea(page, { height: 100, width: 100, x: 50, y: 50 });
+	await expect(page.locator(".count")).toHaveText("0");
+	await expect(page.getByRole("button", { name: "Remarks 0" })).toBeVisible();
+	await page.waitForTimeout(300);
+	await expect(page.getByRole("textbox", FIELD)).toHaveCount(0);
+});
+
 test("a click that slipped draws nothing, and the drawing goes on", async ({ extension, page }) => {
 	await page.goto(LOCAL);
 	await extension.clickButton();
@@ -170,4 +189,37 @@ test("keys pressed before the comment opens don't move the page", async ({ exten
 	await page.keyboard.type("   ");
 	await expect(page.getByRole("textbox", FIELD)).toBeFocused();
 	expect(await page.evaluate(() => scrollY)).toBe(0);
+});
+
+test("starting to draw keeps a comment that's half written", async ({ extension, page }) => {
+	await page.goto(LOCAL);
+	await extension.clickButton();
+	await selectText(page, "#offer", "2 for 1");
+	await page.keyboard.press("Alt+KeyC");
+	await page.keyboard.type("Half");
+	await page.getByRole("button", { name: "Comment on an area" }).click();
+	const field = page.getByRole("textbox", { name: "Comment on the selected text" });
+	await expect(field).toHaveValue("Half");
+	await expect(field).toBeFocused();
+	await expect(page.getByRole("application", { name: "Draw an area" })).toHaveCount(0);
+});
+
+test("only a whole drag with the main button draws", async ({ extension, page }) => {
+	await page.goto(LOCAL);
+	await extension.clickButton();
+	await page.getByRole("button", { name: "Comment on an area" }).click();
+	const cover = page.getByRole("application", { name: "Draw an area" });
+	await page.mouse.move(100, 100);
+	await page.mouse.down({ button: "right" });
+	await page.mouse.move(300, 300);
+	await page.mouse.up({ button: "right" });
+	await expect(cover).toBeVisible();
+	await page.mouse.move(100, 100);
+	await page.mouse.down();
+	await page.mouse.move(300, 300);
+	await cover.dispatchEvent("pointercancel");
+	await page.mouse.up();
+	await page.waitForTimeout(300);
+	await expect(cover).toBeVisible();
+	await expect(page.getByRole("textbox", FIELD)).toHaveCount(0);
 });
