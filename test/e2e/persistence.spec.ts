@@ -5,6 +5,7 @@ import {
 	interceptAnswers,
 	LOCAL,
 	markedText,
+	selectText,
 	test,
 } from "./extension.js";
 
@@ -82,4 +83,25 @@ test("an answer about the page before leaves the new page's list alone", async (
 	await commentOnText(page, "until", "On the new page");
 	await page.waitForTimeout(1500);
 	await expect(page.locator(".comment")).toHaveText(["On the new page"]);
+});
+
+test("a save that ends on the app's next page leaves the comment open there", async ({
+	extension,
+	page,
+}) => {
+	await page.goto(LOCAL);
+	await extension.clickButton();
+	await interceptAnswers(page, "addText", { delay: 1500 });
+	await selectText(page, "#offer", "2 for 1");
+	await page.keyboard.press("Alt+KeyC");
+	await page.keyboard.type("On the first page");
+	await page.keyboard.press("Meta+Enter");
+	await page.evaluate(() => history.pushState({}, "", "/other"));
+	await expect(page.getByRole("textbox")).toHaveCount(0);
+	await selectText(page, "#offer", "until");
+	await page.keyboard.press("Alt+KeyC");
+	await page.keyboard.type("Half a comm");
+	await page.waitForTimeout(1500);
+	await expect(page.getByRole("textbox")).toHaveValue("Half a comm");
+	await expect(page.getByRole("textbox")).toBeFocused();
 });

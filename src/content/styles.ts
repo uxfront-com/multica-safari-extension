@@ -115,6 +115,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 	color: var(--alarm);
 	transform: translateX(-50%);
 }
+.notice p + p { margin-top: 8px; }
 
 .sheet {
 	top: 12px;

@@ -2,10 +2,22 @@ import type { Page } from "@playwright/test";
 
 import type { PageView } from "../../src/shared/messages.js";
 import { answered, UNREACHABLE } from "../support/fake-multica.js";
-import { commentOnArea, commentOnText, expect, LOCAL, selectText, test } from "./extension.js";
+import {
+	commentOnArea,
+	commentOnText,
+	drawArea,
+	expect,
+	interceptAnswers,
+	LOCAL,
+	selectText,
+	test,
+} from "./extension.js";
 import { showsMark } from "./pixels.js";
 
 const panel = (page: Page) => page.getByRole("region", { name: "Send" });
+const notice = (page: Page) => page.getByRole("alert").filter({ visible: true });
+/** Longer than the interface's half-second check. */
+const A_CHECK_LATER = 900;
 const link = (page: Page) => panel(page).getByRole("link", { name: "Open the chat in Multica" });
 
 test.beforeEach(async ({ extension, page }) => {
@@ -146,6 +158,52 @@ test.describe("when the page moves on without a reload during a send", () => {
 		await expect(panel(page)).toContainText(UNREACHABLE.message);
 	});
 
+	test("a refusal stays told while the new page's review is sent, and until its own page is back", async ({
+		extension,
+		page,
+	}) => {
+		await commentOnText(page, "Sunday", "On the new page");
+		const releaseSecond = extension.multica.hold(({ op }) => op === "sendMessage");
+		await panel(page).getByRole("button", { name: "Send 1 remark" }).click();
+		await expect.poll(() => extension.multica.requestsFor("createChat")).toHaveLength(2);
+		extension.multica.failures.set("createChat", UNREACHABLE);
+		release();
+		await expect(notice(page)).toContainText(`The review of ${LOCAL} wasn't sent.`);
+		await page.waitForTimeout(A_CHECK_LATER);
+		await expect(notice(page)).toBeVisible();
+		releaseSecond();
+		await expect(panel(page)).not.toContainText("Sending");
+		await expect(notice(page)).toBeVisible();
+		await page.evaluate(() => history.back());
+		await expect(panel(page)).toContainText(UNREACHABLE.message);
+		await expect(notice(page)).toHaveCount(0);
+	});
+
+	test("a refusal and a lost comment are both told", async ({ extension, page }) => {
+		await selectText(page, "#offer", "until");
+		await page.keyboard.press("Alt+KeyC");
+		await page.keyboard.type("Half a comm");
+		extension.multica.failures.set("createChat", UNREACHABLE);
+		release();
+		await expect(notice(page)).toContainText("wasn't sent");
+		await page.evaluate(() => history.pushState({}, "", "/third"));
+		await expect(notice(page)).toContainText("the comment you were writing was closed");
+		await expect(notice(page)).toContainText("wasn't sent");
+	});
+
+	test("an unconfirmed review is told as one that may have arrived", async ({
+		extension,
+		page,
+	}) => {
+		extension.multica.losesAnswer = true;
+		release();
+		await expect(notice(page)).toHaveText(
+			`Multica hasn't confirmed the review of ${LOCAL}, so it may have arrived. Go back to that page to retry it.`,
+		);
+		await page.evaluate(() => history.back());
+		await expect(panel(page).getByRole("button", { name: "Retry" })).toBeVisible();
+	});
+
 	test("the new page's review can be sent at once", async ({ extension, page }) => {
 		await commentOnText(page, "Sunday", "On the new page");
 		await panel(page).getByRole("button", { name: "Send 1 remark" }).click();
@@ -161,6 +219,96 @@ test.describe("when the page moves on without a reload during a send", () => {
 		release();
 		await expect(link(page)).toBeVisible();
 	});
+});
+
+test("a send whose answer is lost isn't called unsent on another page", async ({ page }) => {
+	await page.evaluate(() => {
+		const send = toBackground;
+		Object.assign(globalThis, {
+			toBackground: async (request: Parameters<typeof send>[0]) => {
+				if (request.type !== "send") {
+					return send(request);
+				}
+				await new Promise((resolve) => {
+					setTimeout(resolve, 1000);
+				});
+				return undefined;
+			},
+		});
+	});
+	await panel(page).getByRole("button", { name: "Send 1 remark" }).click();
+	await page.evaluate(() => history.pushState({}, "", "/other"));
+	await expect(notice(page)).toHaveText(
+		`It isn't clear how the review of ${LOCAL} ended. Go back to that page to see.`,
+	);
+});
+
+test("a failed capture stays told during a send, until the next action", async ({
+	extension,
+	page,
+}) => {
+	const release = extension.multica.hold(({ op }) => op === "createChat");
+	await panel(page).getByRole("button", { name: "Send 1 remark" }).click();
+	extension.tabIsActive = false;
+	await drawArea(page, { height: 80, width: 100, x: 100, y: 300 });
+	await expect(notice(page)).toContainText("Another tab came to the front.");
+	await page.waitForTimeout(A_CHECK_LATER);
+	await expect(notice(page)).toBeVisible();
+	release();
+	await expect(link(page)).toBeVisible();
+	await expect(notice(page)).toBeVisible();
+	await commentOnText(page, "Sunday", "Which one?");
+	await expect(notice(page)).toHaveCount(0);
+});
+
+test("a failed capture's notice goes when the next drawing starts", async ({ extension, page }) => {
+	extension.tabIsActive = false;
+	await drawArea(page, { height: 80, width: 100, x: 100, y: 300 });
+	await expect(notice(page)).toBeVisible();
+	await page.getByRole("button", { name: "Comment on an area" }).click();
+	await page.keyboard.press("Escape");
+	await expect(page.getByRole("button", { name: "Comment on an area" })).toBeFocused();
+	await expect(notice(page)).toHaveCount(0);
+});
+
+test("a failed capture's notice doesn't follow to the app's next page", async ({
+	extension,
+	page,
+}) => {
+	extension.tabIsActive = false;
+	await drawArea(page, { height: 80, width: 100, x: 100, y: 300 });
+	await expect(notice(page)).toBeVisible();
+	await page.evaluate(() => history.pushState({}, "", "/other"));
+	await expect(notice(page)).toHaveCount(0);
+});
+
+test("its own send doesn't ask for the page meanwhile", async ({ extension, page }) => {
+	const release = extension.multica.hold(({ op }) => op === "createChat");
+	await interceptAnswers(page, "page", { failure: "Asked for the page." });
+	await panel(page).getByRole("button", { name: "Send 1 remark" }).click();
+	await page.waitForTimeout(A_CHECK_LATER);
+	await expect(notice(page)).toHaveCount(0);
+	release();
+	await expect(link(page)).toBeVisible();
+});
+
+test("a page that can't be read is told until it can", async ({ page }) => {
+	await page.evaluate(() => {
+		Object.assign(globalThis, { working: toBackground });
+	});
+	await interceptAnswers(page, "page", { failure: "The page can't be read." });
+	await page.evaluate(() => history.pushState({}, "", "#one"));
+	await expect(notice(page)).toHaveText("The page can't be read.");
+	const told = await notice(page).locator("p").elementHandle();
+	await page.evaluate(() => history.pushState({}, "", "#again"));
+	await page.waitForTimeout(A_CHECK_LATER);
+	// The same notice put up anew would be read out again.
+	expect(await told?.evaluate((text) => text.isConnected)).toBe(true);
+	await page.evaluate("globalThis.toBackground = globalThis.working");
+	await page.evaluate(() => {
+		history.pushState({}, "", "#two");
+	});
+	await expect(notice(page)).toHaveCount(0);
 });
 
 test("keeps the marks painted through a refusal and the next send", async ({ extension, page }) => {

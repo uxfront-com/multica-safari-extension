@@ -8,7 +8,8 @@ interface Actions {
 	/** Takes what the page holds after a change. */
 	changed: (view: PageView) => void;
 	announce: (text: string) => void;
-	failed: (error: unknown) => void;
+	/** Tells how a send ended when the person has gone on to another page. */
+	endedElsewhere: (address: string, text: string) => void;
 	/** Whether a comment is open that a send would leave out. */
 	hasUnsaved: () => boolean;
 }
@@ -16,7 +17,7 @@ interface Actions {
 type Loading = "none" | "workspaces" | "targets" | "done" | { problem: string };
 
 /** Chooses where the page's review goes, sends it, and shows how that went. */
-export function createSendPanel({ announce, ask, changed, failed, hasUnsaved }: Actions) {
+export function createSendPanel({ announce, ask, changed, endedElsewhere, hasUnsaved }: Actions) {
 	const workspace = createChoice("Workspace", () => void loadTargets());
 	const project = createChoice("Project", render);
 	const agent = createChoice("Agent", render);
@@ -102,8 +103,11 @@ export function createSendPanel({ announce, ask, changed, failed, hasUnsaved }: 
 		}
 		pending.delete(address);
 		if (view.address !== address) {
-			if (next?.send.phase !== "sent") {
-				failed(new Error(`The review of ${address} wasn't sent. Go back to that page to see why.`));
+			const text = next
+				? endElsewhere(address, next.send.phase)
+				: `It isn't clear how the review of ${address} ended. Go back to that page to see.`;
+			if (text !== undefined) {
+				endedElsewhere(address, text);
 			}
 			return;
 		}
@@ -276,6 +280,8 @@ export function createSendPanel({ announce, ask, changed, failed, hasUnsaved }: 
 
 	return {
 		element: sheet,
+		/** Whether this panel is sending the page's review, so it gets the end without asking for it. */
+		isSending: () => pending.has(view.address),
 		/** Shows the panel afresh, with the lists read again. */
 		open() {
 			loading = "none";
@@ -308,6 +314,21 @@ const ANNOUNCEMENTS: Record<SendState["phase"], string> = {
 	sent: "The review was sent",
 	unconfirmed: "Multica hasn't confirmed the review",
 };
+
+/** What a person on another page needs to know about a send, if anything. */
+function endElsewhere(address: string, phase: SendState["phase"]): string | undefined {
+	switch (phase) {
+		case "refused":
+			return `The review of ${address} wasn't sent. Go back to that page to see why.`;
+		case "unconfirmed":
+			return `Multica hasn't confirmed the review of ${address}, so it may have arrived. Go back to that page to retry it.`;
+		case "idle":
+		case "sending":
+		case "sent":
+			// It arrived, or someone has since dealt with it in another tab.
+			return undefined;
+	}
+}
 
 function sent({ lostImages, url }: SendState & { phase: "sent" }): Array<HTMLElement> {
 	const link = element(

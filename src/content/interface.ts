@@ -1,10 +1,11 @@
-import type { Area, PageView, Remark } from "../shared/messages.js";
+import type { Area, PageView, Remark, Requests, RequestType } from "../shared/messages.js";
 import { reasonOf } from "./ask.js";
 import type { Ask } from "./ask.js";
 import { createComposer } from "./composer.js";
 import type { Composer } from "./composer.js";
 import { button, element } from "./dom.js";
 import { clamp, createAreaDrawing, placeBox } from "./draw-area.js";
+import { createNotices } from "./notices.js";
 import { quoteOf } from "./quote.js";
 import { createSendPanel } from "./send-panel.js";
 import { createSidebar, screenshot } from "./sidebar.js";
@@ -38,6 +39,23 @@ const KEPT_EVENTS = [
 	"paste",
 ];
 
+/** What a person asks for. Each one takes the notices away, since they're about what came before. */
+const ACTIONS = new Set<RequestType>([
+	"addArea",
+	"addText",
+	"deleteRemark",
+	"editRemark",
+	"retry",
+	"send",
+	"startOver",
+	"turnOff",
+]);
+
+/** The notice that the page's remarks can't be read, which goes once they can. */
+const UNREAD_PAGE = "page";
+/** The notice about the last thing that went wrong. */
+const PROBLEM = "problem";
+
 /** What an open comment is about. */
 interface Draft {
 	composer: Composer;
@@ -47,7 +65,7 @@ interface Draft {
 }
 
 /** Adds the interface to the page, and returns a function that removes every trace of it. */
-export function showInterface(ask: Ask): () => void {
+export function showInterface(request: Ask): () => void {
 	const host = document.createElement("multica-review");
 	const root = host.attachShadow({ mode: "closed" });
 	// A constructed style sheet, since a page's content security policy can block a style element.
@@ -71,7 +89,7 @@ export function showInterface(ask: Ask): () => void {
 
 	const areaMarks = element("div", { className: "area-marks" });
 	const status = element("p", { className: "unseen", role: "status" });
-	const notice = element("p", { className: "notice", hidden: true, role: "alert" });
+	const notices = createNotices();
 	const commentButton = button(
 		{ className: "comment-button", hidden: true },
 		commentOnText,
@@ -97,7 +115,7 @@ export function showInterface(ask: Ask): () => void {
 		announce,
 		ask,
 		changed,
-		failed: fail,
+		endedElsewhere: (address, text) => notices.show(address, text),
 		hasUnsaved: () => draft?.composer.isChanged() === true || sidebar.hasUnsaved(),
 	});
 	const sheets = { remarks: sidebar.element, send: sendPanel.element };
@@ -107,7 +125,7 @@ export function showInterface(ask: Ask): () => void {
 		areaMarks,
 		sidebar.element,
 		sendPanel.element,
-		notice,
+		notices.element,
 		toolbar.element,
 		commentButton,
 		status,
@@ -118,9 +136,15 @@ export function showInterface(ask: Ask): () => void {
 		status.textContent = text;
 	}
 
+	function ask<T extends RequestType>(type: T, input: Requests[T]["input"]) {
+		if (ACTIONS.has(type)) {
+			notices.clearAll();
+		}
+		return request(type, input);
+	}
+
 	function fail(error: unknown) {
-		notice.textContent = reasonOf(error);
-		notice.hidden = false;
+		notices.show(PROBLEM, reasonOf(error));
 	}
 
 	function setView(next: PageView) {
@@ -131,9 +155,11 @@ export function showInterface(ask: Ask): () => void {
 			closeDraft();
 			stopDrawing();
 			current = undefined;
+			notices.clear(PROBLEM);
+			// This page's own panel says how its send ended.
+			notices.clear(next.address);
 		}
 		view = next;
-		notice.hidden = true;
 		textMarks.update(view.remarks);
 		showMarks();
 		toolbar.update(view, openSheet);
@@ -154,7 +180,13 @@ export function showInterface(ask: Ask): () => void {
 	}
 
 	function refresh() {
-		ask("page", {}).then(setView, fail);
+		ask("page", {}).then(
+			(next) => {
+				notices.clear(UNREAD_PAGE);
+				setView(next);
+			},
+			(error: unknown) => notices.show(UNREAD_PAGE, reasonOf(error)),
+		);
 	}
 
 	function showMarks() {
@@ -285,7 +317,13 @@ export function showInterface(ask: Ask): () => void {
 	}
 
 	async function saveDraft(add: () => Promise<PageView>) {
+		const saved = draft;
 		const next = await add();
+		if (draft !== saved) {
+			// The page moved on during the save, and a comment on the new page may be open.
+			changed(next);
+			return;
+		}
 		closeDraft();
 		changed(next);
 		announce(`Saved as remark ${next.remarks.length}`);
@@ -299,7 +337,7 @@ export function showInterface(ask: Ask): () => void {
 		}
 		closeDraft();
 		commentButton.hidden = true;
-		notice.hidden = true;
+		notices.clearAll();
 		drawing = createAreaDrawing({
 			announce,
 			draw: (area) => void commentOnArea(area),
@@ -502,8 +540,8 @@ export function showInterface(ask: Ask): () => void {
 		if (location.href !== href) {
 			href = location.href;
 			refresh();
-		} else if (view.send.phase === "sending") {
-			// The send may have been started before a reload, or in another tab.
+		} else if (view.send.phase === "sending" && !sendPanel.isSending()) {
+			// The send was started before a reload, or in another tab.
 			refresh();
 		} else if (textChanged && view.remarks.some((remark) => remark.kind === "text")) {
 			textMarks.update(view.remarks);
