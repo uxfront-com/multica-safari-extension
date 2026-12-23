@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "Multica Review",
+  "version": "0.1.0",
+  "description": "Review the page you're on and send your remarks to a Multica agent.",
+  "permissions": ["nativeMessaging"],
+  "action": { "default_title": "Multica Review", "default_popup": "popup.html" }
+}
