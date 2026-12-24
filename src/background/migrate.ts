@@ -50,7 +50,7 @@ export async function movePages(area: StorageArea, store: Store): Promise<void> 
 }
 
 /** Reads the old records. Without `getKeys`, that takes a read of everything, screenshots included. */
-async function readPages(area: StorageArea): Promise<Record<string, unknown>> {
+async function readPages(area: StorageArea): ReturnType<StorageArea["get"]> {
 	if (!area.getKeys) {
 		return area.get(null);
 	}

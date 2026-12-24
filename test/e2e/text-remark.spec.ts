@@ -1,4 +1,4 @@
-import type { PageView } from "../../src/shared/messages.js";
+import type { SiteView } from "../../src/shared/messages.js";
 import {
 	commentOnText,
 	expect,
@@ -22,7 +22,7 @@ for (const address of [LOCAL, SECURE]) {
 		await commentOnText(page, "2 for 1", "Wrong price");
 
 		expect(await markedText(page)).toEqual({ current: [], marks: ["2 for 1"] });
-		expect(await page.evaluate(() => toBackground<PageView>({ type: "page" }))).toMatchObject({
+		expect(await page.evaluate(() => toBackground<SiteView>({ type: "review" }))).toMatchObject({
 			value: {
 				address,
 				remarks: [
@@ -94,7 +94,7 @@ test("quotes several blocks on their own lines, without what's hidden", async ({
 	await page.getByRole("textbox", FIELD).fill("Reword");
 	await page.keyboard.press("Meta+Enter");
 	await expect(page.getByRole("button", { name: "Remarks 1" })).toBeFocused();
-	expect(await page.evaluate(() => toBackground<PageView>({ type: "page" }))).toMatchObject({
+	expect(await page.evaluate(() => toBackground<SiteView>({ type: "review" }))).toMatchObject({
 		value: { remarks: [{ quote: "One bold line\nTwo\nThree" }] },
 	});
 	expect((await markedText(page)).marks).toHaveLength(1);
@@ -263,7 +263,7 @@ test("a new fragment on the page keeps the open comment", async ({ extension, pa
 test("a comment that can't be saved stays open, and says why", async ({ extension, page }) => {
 	await page.goto(LOCAL);
 	await extension.clickButton();
-	await interceptAnswers(page, "addText", { failure: "There's no room left." });
+	await interceptAnswers(page, "addRemark", { failure: "There's no room left." });
 	await selectText(page, "#offer", "2 for 1");
 	await page.keyboard.press("Alt+KeyC");
 	await page.keyboard.type("Wrong price");

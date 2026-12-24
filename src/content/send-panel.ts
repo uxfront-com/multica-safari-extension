@@ -181,7 +181,9 @@ export function createSendPanel({ announce, ask, changed, endedUnseen, hasUnsave
 			...(elsewhere > 0
 				? [
 						quiet(
-							`${countOf(elsewhere)} of these ${elsewhere === 1 ? "is" : "are"} on other pages of this site.`,
+							elsewhere === 1
+								? "1 of these remarks is on another page of this site."
+								: `${elsewhere} of these remarks are on other pages of this site.`,
 						),
 					]
 				: []),

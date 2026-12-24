@@ -346,7 +346,7 @@ const present = (remarks: ReadonlyArray<StoredRemark>): Array<Remark> =>
 	remarks.filter(({ deletedAt }) => deletedAt === undefined);
 
 /** Cuts between characters, since half a character can't be sent. */
-const shortened = (title: string) => [...title.trim()].slice(0, LONGEST_TITLE).join("");
+const shortened = (title: string) => Array.from(title.trim()).slice(0, LONGEST_TITLE).join("");
 
 const remarkIdsOf = (snapshots: ReadonlyArray<Snapshot>) =>
 	snapshots.flatMap(({ remarkIds }) => remarkIds);
@@ -358,7 +358,7 @@ function sendAfter(
 ): StoredSend {
 	const ends = ended.map(({ end }) => end);
 	const snapshots = [
-		...ended.filter(({ end }) => end.phase === "unconfirmed").map(({ snapshot }) => snapshot),
+		...ended.flatMap(({ end, snapshot }) => (end.phase === "unconfirmed" ? [snapshot] : [])),
 		...waiting,
 	];
 	if (snapshots.length > 0) {

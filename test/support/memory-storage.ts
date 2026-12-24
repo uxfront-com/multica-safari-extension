@@ -2,7 +2,7 @@ import type { StorageArea } from "../../src/background/store.js";
 
 /** Stands in for a `browser.storage` area. It copies what it's given, as Safari does. */
 export function memoryStorage(
-	first: Record<string, unknown> = {},
+	first: Awaited<ReturnType<StorageArea["get"]>> = {},
 ): StorageArea & Required<Pick<StorageArea, "getKeys">> {
 	const items = new Map(Object.entries(structuredClone(first)));
 	return {

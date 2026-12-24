@@ -29,7 +29,9 @@ function entryPoints() {
 	const items: Array<Menus.CreateCreatePropertiesType> = [];
 	const mode = createReviewMode({ inject, sendToTab, session: memoryStorage() });
 	const entries = createEntryPoints({
-		createItem: (item) => items.push(item),
+		createItem: async (item) => {
+			items.push(item);
+		},
 		sendToTab,
 		turnOn: mode.turnOn,
 	});
@@ -46,9 +48,9 @@ test("the manifest gives Safari's button the shortcut ⌃⇧R", () => {
 	expect(manifest.permissions).toContain("contextMenus");
 });
 
-test("offers one item, on web pages only, and not on tabs or the extension's button", () => {
+test("offers one item, on web pages only, and not on tabs or the extension's button", async () => {
 	const { entries, items } = entryPoints();
-	entries.addItem();
+	await entries.addItem();
 	expect(items).toHaveLength(1);
 	expect(items[0]).toMatchObject({
 		documentUrlPatterns: ["http://*/*", "https://*/*"],

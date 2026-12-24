@@ -111,10 +111,10 @@ export function createStore(area: StorageArea) {
 					side: side ?? present.side,
 					toolbar: toolbar ?? present.toolbar,
 				};
-				await area.set({
-					[settingsKey(site)]: next,
-					...(letterKeys === undefined ? {} : { [LETTER_KEYS]: letterKeys }),
-				});
+				await area.set({ [settingsKey(site)]: next });
+				if (letterKeys !== undefined) {
+					await area.set({ [LETTER_KEYS]: letterKeys });
+				}
 				return { ...next, letterKeys: letterKeys ?? present.letterKeys };
 			}),
 		saveSite: (site: string, stored: StoredSite) => area.set({ [siteKey(site)]: stored }),

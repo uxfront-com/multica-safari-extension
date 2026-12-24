@@ -3,8 +3,8 @@ import type { Menus, Tabs } from "webextension-polyfill";
 import type { CommentOnThis } from "../shared/messages.js";
 
 interface Dependencies {
-	/** Adds an item to the menu of a right-click. */
-	createItem: (item: Menus.CreateCreatePropertiesType) => void;
+	/** Puts an item in the menu of a right-click, in place of the one an earlier start left. */
+	createItem: (item: Menus.CreateCreatePropertiesType) => Promise<void>;
 	/** Turns review mode on, and says whether the page can be reviewed. */
 	turnOn: (tab: Tabs.Tab) => Promise<boolean>;
 	sendToTab: (tabId: number, message: CommentOnThis) => Promise<void>;
@@ -13,8 +13,8 @@ interface Dependencies {
 /** The item in the menu of a right-click on a page. */
 export function createEntryPoints({ createItem, sendToTab, turnOn }: Dependencies) {
 	return {
-		addItem() {
-			createItem({
+		addItem(): Promise<void> {
+			return createItem({
 				// Safari's "all" also puts it on tabs and on the extension's own button.
 				contexts: ["page", "frame", "selection", "link", "editable", "image", "video", "audio"],
 				documentUrlPatterns: ["http://*/*", "https://*/*"],

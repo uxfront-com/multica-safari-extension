@@ -62,11 +62,10 @@ export function startBackground(browser: typeof Browser): void {
 		session: browser.storage.session,
 	});
 	const entryPoints = createEntryPoints({
-		createItem: (item) => {
-			browser.contextMenus.create(item, () => {
-				// The item outlives this script, so a later start is told that it's there already.
-				void browser.runtime.lastError;
-			});
+		createItem: async (item) => {
+			// The item outlives this script, and Safari refuses a second one with its id.
+			await browser.contextMenus.removeAll();
+			browser.contextMenus.create(item);
 		},
 		sendToTab,
 		turnOn: reviewMode.turnOn,
@@ -147,7 +146,7 @@ export function startBackground(browser: typeof Browser): void {
 	browser.contextMenus.onClicked.addListener((info, tab) => {
 		void entryPoints.itemClicked(info, tab);
 	});
-	entryPoints.addItem();
+	void entryPoints.addItem();
 	browser.tabs.onRemoved.addListener((tabId) => {
 		void reviewMode.forget(tabId);
 	});
