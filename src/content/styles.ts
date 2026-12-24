@@ -139,16 +139,14 @@ button:disabled { opacity: 0.5; cursor: default; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .shortcut { color: var(--soft); font: 12px/1 system-ui, sans-serif; }
 
-.remarks { counter-reset: remark; }
 .remark {
 	position: relative;
 	display: grid;
 	gap: 8px;
 	padding: 14px 0 14px 32px;
 	border-top: 1px solid var(--line);
-	counter-increment: remark;
 }
-.remark::before { content: counter(remark); position: absolute; top: 14px; left: 0; }
+.remark::before { content: attr(data-number); position: absolute; top: 14px; left: 0; }
 .remark::before, .number {
 	min-width: 22px;
 	height: 22px;

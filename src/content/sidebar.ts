@@ -114,11 +114,14 @@ function createItem(first: Remark, { ask, changed, failed, isOnPage, select }: A
 		edit.focus();
 	}
 
+	const item = element("li", { className: "remark" }, subject, missing, body, lock);
+
 	return {
 		editor: () => editor,
-		element: element("li", { className: "remark" }, subject, missing, body, lock),
+		element: item,
 		update(next: Remark, number: number, isLocked: boolean) {
 			remark = next;
+			item.dataset["number"] = String(number);
 			comment.textContent = next.comment;
 			missing.hidden = isOnPage(next);
 			subject.disabled = !missing.hidden;

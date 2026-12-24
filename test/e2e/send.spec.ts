@@ -273,6 +273,10 @@ test("sends the remarks of every page of the site, and says that some are elsewh
 	await page.getByRole("button", { name: "Remarks 1" }).click();
 	// It has the number that the agent gets.
 	await expect(page.getByRole("button", { name: "Edit remark 2" })).toBeVisible();
+	const number = await page
+		.locator(".remark")
+		.evaluate((item) => getComputedStyle(item, "::before").content);
+	expect(number).toBe('"2"');
 	await page.getByRole("button", { name: "Send", exact: true }).click();
 	await page.getByRole("combobox", { name: "Workspace" }).selectOption("Studio");
 	await expect(panel(page)).toContainText("1 of these remarks is on another page of this site.");
