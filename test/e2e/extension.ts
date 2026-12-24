@@ -3,7 +3,13 @@ import { readFile } from "node:fs/promises";
 import { test as base } from "@playwright/test";
 import type { BrowserContext, Page, Route } from "@playwright/test";
 
-import type { Area, Request, RequestType, TurnedOff } from "../../src/shared/messages.js";
+import type {
+	Area,
+	PageMessage,
+	Request,
+	RequestType,
+	Requests,
+} from "../../src/shared/messages.js";
 import { FakeMultica } from "../support/fake-multica.js";
 
 export { expect } from "@playwright/test";
@@ -32,7 +38,11 @@ export class Extension {
 		this.page = page;
 	}
 
-	static async start(context: BrowserContext, page: Page): Promise<Extension> {
+	static async start(
+		context: BrowserContext,
+		page: Page,
+		storage: { isFull: boolean; stored: object },
+	): Promise<Extension> {
 		const background = await context.newPage();
 		const extension = new Extension(background, page);
 		const content = await readFile("dist/content.js", "utf8");
@@ -41,7 +51,7 @@ export class Extension {
 		await background.exposeFunction("toNative", (message: { op: "workspaces" }) =>
 			extension.multica.sendNativeMessage("", message),
 		);
-		await background.exposeFunction("toContent", (message: TurnedOff) =>
+		await background.exposeFunction("toContent", (message: PageMessage) =>
 			page.evaluate((received) => {
 				standIn.onMessage.emit(received);
 			}, message),
@@ -71,7 +81,9 @@ export class Extension {
 		// A secure address, since the background script runs in a secure context in Safari too.
 		await background.route(BACKGROUND_PAGE, (route) => route.fulfill({ body: "" }));
 		await background.goto(BACKGROUND_PAGE);
-		await background.evaluate(`${standInSource}\ninstallBackgroundBrowser();`);
+		await background.evaluate(
+			`${standInSource}\ninstallBackgroundBrowser(${JSON.stringify(storage)});`,
+		);
 		await background.evaluate(await readFile("dist/background.js", "utf8"));
 		await page.bringToFront();
 
@@ -84,6 +96,11 @@ export class Extension {
 	/** Clicks the extension's button in Safari's toolbar. */
 	async clickButton(): Promise<void> {
 		await this.emit("onClicked", this.tab());
+	}
+
+	/** Chooses "Comment on this" in the menu of a right-click. */
+	async chooseMenuItem(selectionText?: string): Promise<void> {
+		await this.emit("onMenuClicked", { menuItemId: "comment-on-this", selectionText }, this.tab());
 	}
 
 	/** Tells the background script that the tab finished loading, as Safari does. */
@@ -102,7 +119,7 @@ export class Extension {
 
 	/** Emits an event, then waits for the script it may have added, so a test can also check for none. */
 	private async emit(
-		event: "onClicked" | "onRemoved" | "onUpdated",
+		event: "onClicked" | "onMenuClicked" | "onRemoved" | "onUpdated",
 		...values: Array<unknown>
 	): Promise<void> {
 		await this.background.evaluate(
@@ -119,6 +136,21 @@ export class Extension {
 	}
 }
 
+/** A remark on some text, as the page's script sends it. */
+export const TEXT_REQUEST: { type: "addRemark" } & Requests["addRemark"]["input"] = {
+	comment: "Old",
+	environment: {
+		browser: "Safari 27.0",
+		colorScheme: "light",
+		pixelRatio: 2,
+		viewportHeight: 720,
+		viewportWidth: 1280,
+	},
+	subject: { after: "", before: "", kind: "text", quote: "2 for 1" },
+	title: "Spring offer",
+	type: "addRemark",
+};
+
 /** Lets the tests see inside the interface, which is closed to every page. */
 const OPEN_ROOTS = `{
 	const attach = Element.prototype.attachShadow;
@@ -127,13 +159,22 @@ const OPEN_ROOTS = `{
 	};
 }`;
 
-export const test = base.extend<{ extension: Extension; rootIsClosed: boolean }>({
+export const test = base.extend<{
+	extension: Extension;
+	rootIsClosed: boolean;
+	/** What the extension stored before it starts. */
+	stored: object;
+	/** Whether nothing more can be stored. */
+	storageIsFull: boolean;
+}>({
+	storageIsFull: [false, { option: true }],
+	stored: [{}, { option: true }],
 	rootIsClosed: [false, { option: true }],
-	extension: async ({ context, page, rootIsClosed }, use) => {
+	extension: async ({ context, page, rootIsClosed, storageIsFull, stored }, use) => {
 		if (!rootIsClosed) {
 			await page.addInitScript({ content: OPEN_ROOTS });
 		}
-		await use(await Extension.start(context, page));
+		await use(await Extension.start(context, page, { isFull: storageIsFull, stored }));
 	},
 });
 

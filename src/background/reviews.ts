@@ -1,22 +1,31 @@
-import type {
-	AreaRemark,
-	PageView,
-	Remark,
-	SendState,
-	Target,
-	TextRemark,
-} from "../shared/messages.js";
+import type { Remark, Requests, SendState, SiteView, Target } from "../shared/messages.js";
 import { siteOf } from "./address.js";
 import { describeFailure, Failure } from "./failure.js";
 import { imageName, reviewMessage } from "./message.js";
 import type { CallNative, NativeFailure } from "./native.js";
-import type { Chat, Snapshot, Store, StoredPage, StoredSend } from "./store.js";
+import type { Chat, Snapshot, Store, StoredRemark, StoredSend, StoredSite } from "./store.js";
 
 interface Dependencies {
 	store: Store;
 	callNative: CallNative;
 	newId: () => string;
+	/** The time in milliseconds. */
+	now: () => number;
 }
+
+/** What a review that hasn't been sent before holds. */
+interface NewReview {
+	/** The chat of a refused try, when it's for the same target. */
+	chat: Chat | undefined;
+	remarks: Array<Remark>;
+	target: Target;
+	titles: Record<string, string>;
+}
+
+/** How one review of a send ended. */
+type End =
+	| Extract<StoredSend, { phase: "refused" | "sent" }>
+	| { phase: "unconfirmed"; reason: string };
 
 /** Multica looks a repeated submission up before it gives these, so it never accepted the first post. */
 const NEVER_ACCEPTED = new Set([400, 409]);
@@ -27,78 +36,100 @@ const CHAT_UNUSABLE = new Set([400, 404]);
 const STOPPED_WHILE_SENDING =
 	"The extension stopped before Multica answered, so the review may have arrived.";
 
-/** The remarks of each page, and how they're sent. */
-export function createReviews({ callNative, newId, store }: Dependencies) {
-	/** The remarks of each send under way, by page address. */
+/** How long a deleted remark can be put back. The interface offers it for 8 seconds, and asking takes a moment. */
+const KEPT_DELETED = 10_000;
+
+/** The longest title of a page that's kept, since the page chooses it. */
+const LONGEST_TITLE = 300;
+
+/** The remarks of each site, and how they're sent. */
+export function createReviews({ callNative, newId, now, store }: Dependencies) {
+	/** The remarks of each send under way, by site. */
 	const sending = new Map<string, Array<string>>();
-	const queues = new Map<string, Promise<unknown>>();
 
-	/** Runs one change to a page at a time, since each one reads the page and then saves it. */
-	function exclusive<T>(address: string, change: () => Promise<T>): Promise<T> {
-		const previous = queues.get(address) ?? Promise.resolve();
-		const next = previous.then(change, change);
-		queues.set(address, next);
-		const forget = () => {
-			if (queues.get(address) === next) {
-				queues.delete(address);
-			}
+	function view(address: string, { remarks, send, titles }: StoredSite): SiteView {
+		return {
+			address,
+			remarks: present(remarks),
+			send: sendState(send, sending.get(siteOf(address))),
+			titles,
 		};
-		next.then(forget, forget);
-		return next;
 	}
 
-	function view(address: string, page: StoredPage): PageView {
-		return { address, remarks: page.remarks, send: sendState(page.send, sending.get(address)) };
-	}
-
-	function change(address: string, update: (page: StoredPage) => Promise<StoredPage> | StoredPage) {
-		return exclusive(address, async () => {
-			const page = await update(await store.page(address));
-			await store.savePage(address, page);
-			return view(address, page);
+	/** Changes a site's record, and removes what was deleted too long ago to be put back. */
+	function change(
+		address: string,
+		update: (stored: StoredSite) => Promise<StoredSite> | StoredSite,
+	): Promise<SiteView> {
+		const site = siteOf(address);
+		return store.exclusive(site, async () => {
+			const updated = await update(await store.site(site));
+			const oldest = now() - KEPT_DELETED;
+			const isKept = ({ deletedAt }: StoredRemark) =>
+				deletedAt === undefined || deletedAt >= oldest;
+			const remarks = updated.remarks.filter(isKept);
+			const addresses = new Set(remarks.map((remark) => remark.address));
+			const stored = {
+				...updated,
+				remarks,
+				titles: Object.fromEntries(
+					Object.entries(updated.titles).filter(([page]) => addresses.has(page)),
+				),
+			};
+			await store.saveSite(site, stored);
+			const expired = updated.remarks.filter((remark) => !isKept(remark));
+			if (expired.length > 0) {
+				await store.removeImages(expired.map(({ id }) => id));
+			}
+			return view(address, stored);
 		});
 	}
 
-	function assertUnlocked(address: string, page: StoredPage, id: string) {
-		const state = sendState(page.send, sending.get(address));
+	function assertUnlocked(address: string, stored: StoredSite, id: string) {
+		const state = sendState(stored.send, sending.get(siteOf(address)));
 		if ("lockedIds" in state && state.lockedIds.includes(id)) {
 			throw new Failure(
 				"remark_locked",
 				"This remark is in a review that Multica hasn't confirmed yet, so it can't change.",
 			);
 		}
-		if (!page.remarks.some((remark) => remark.id === id)) {
+		if (!present(stored.remarks).some((remark) => remark.id === id)) {
 			throw new Failure("remark_not_found", "This remark was already deleted or sent.");
 		}
 	}
 
-	/** Claims the page's next send, so a second click or a second tab can't start another. */
-	function claim(address: string, target: Target | undefined) {
-		return exclusive(address, async () => {
-			if (sending.has(address)) {
+	/** Claims the site's next send, so a second click or a second tab can't start another. */
+	function claim(address: string, destination: Requests["send"]["input"] | undefined) {
+		const site = siteOf(address);
+		return store.exclusive(site, async () => {
+			if (sending.has(site)) {
 				throw new Failure("already_sending", "This review is being sent.");
 			}
-			const page = await store.page(address);
-			if (page.send.phase === "unconfirmed") {
-				sending.set(address, page.send.snapshot.remarkIds);
-				return { snapshot: page.send.snapshot };
+			const { remarks: stored, send, titles } = await store.site(site);
+			if (send.phase === "unconfirmed") {
+				sending.set(site, remarkIdsOf(send.snapshots));
+				return { snapshots: send.snapshots };
 			}
-			if (!target) {
+			if (!destination) {
 				throw new Failure("nothing_to_retry", "This review isn't waiting for an answer any more.");
 			}
-			if (page.remarks.length === 0) {
-				throw new Failure("nothing_to_send", "There are no remarks to send on this page.");
+			const remarks = present(stored);
+			if (remarks.length === 0) {
+				throw new Failure("nothing_to_send", "There are no remarks to send on this site.");
 			}
-			await store.saveChoice(siteOf(address), target);
+			await store.saveChoice(site, destination);
 			sending.set(
-				address,
-				page.remarks.map((remark) => remark.id),
+				site,
+				remarks.map((remark) => remark.id),
 			);
-			const chat = page.send.phase === "refused" ? page.send.chat : undefined;
+			const { agentId, projectId, workspaceId } = destination;
+			const target = { agentId, projectId, workspaceId };
+			const chat = send.phase === "refused" ? send.chat : undefined;
 			return {
 				chat: chat && sameTarget(chat.target, target) ? chat : undefined,
-				remarks: page.remarks,
+				remarks,
 				target,
+				titles,
 			};
 		});
 	}
@@ -106,23 +137,22 @@ export function createReviews({ callNative, newId, store }: Dependencies) {
 	/** Does every step before the post. A failure here means Multica never got the review. */
 	async function prepare(
 		address: string,
-		target: Target,
-		remarks: Array<Remark>,
-		reusable: Chat | undefined,
+		{ chat: reusable, remarks, target, titles }: NewReview,
 	): Promise<{ snapshot: Snapshot } | { refused: StoredSend }> {
+		const site = siteOf(address);
 		let chat = reusable;
 		const refused = (reason: string) => ({ refused: { chat, phase: "refused" as const, reason } });
 		try {
 			const { workspaceId } = target;
 			const attachmentIds: Array<string> = [];
 			for (const [index, remark] of remarks.entries()) {
-				if (remark.kind !== "area") {
+				if (remark.picture === "none") {
 					continue;
 				}
 				const pngBase64 = await store.image(remark.id);
 				if (pngBase64 === undefined) {
 					return refused(
-						`The screenshot of remark ${index + 1} is missing. Delete it and draw it again.`,
+						`The screenshot of remark ${index + 1} is missing. Delete the remark and make it again.`,
 					);
 				}
 				const upload = await callNative("upload", {
@@ -136,7 +166,7 @@ export function createReviews({ callNative, newId, store }: Dependencies) {
 				attachmentIds.push(upload.value.attachmentId);
 			}
 			if (!chat) {
-				const title = `Review of ${address}`;
+				const title = `Review of ${site}`;
 				const created = await callNative("createChat", { ...target, title });
 				if (!created.ok) {
 					return refused(created.message);
@@ -146,14 +176,14 @@ export function createReviews({ callNative, newId, store }: Dependencies) {
 			const snapshot: Snapshot = {
 				attachmentIds,
 				chat,
-				content: reviewMessage(address, remarks),
+				content: reviewMessage({ remarks, site, titles }),
 				remarkIds: remarks.map((remark) => remark.id),
 				submissionId: newId(),
 			};
 			// Saved as unconfirmed before the post, so it's still true if the script stops during it.
-			await change(address, (page) => ({
-				...page,
-				send: { phase: "unconfirmed", reason: STOPPED_WHILE_SENDING, snapshot },
+			await change(address, (stored) => ({
+				...stored,
+				send: { phase: "unconfirmed", reason: STOPPED_WHILE_SENDING, snapshots: [snapshot] },
 			}));
 			return { snapshot };
 		} catch (error) {
@@ -161,8 +191,8 @@ export function createReviews({ callNative, newId, store }: Dependencies) {
 		}
 	}
 
-	async function post(address: string, snapshot: Snapshot, isRepeat: boolean): Promise<void> {
-		const { attachmentIds, chat, content, remarkIds, submissionId } = snapshot;
+	async function post(snapshot: Snapshot, isRepeat: boolean): Promise<End> {
+		const { attachmentIds, chat, content, submissionId } = snapshot;
 		const reply = await callNative("sendMessage", {
 			attachmentIds,
 			chatId: chat.id,
@@ -171,52 +201,80 @@ export function createReviews({ callNative, newId, store }: Dependencies) {
 			workspaceId: chat.target.workspaceId,
 		});
 		if (!reply.ok) {
-			const send = failedSend(reply, snapshot, isRepeat);
-			await change(address, (page) => ({ ...page, send }));
-			return;
+			return failedSend(reply, snapshot, isRepeat);
 		}
 		const lostImages = attachmentIds.filter((id) => !reply.value.attachmentIds.includes(id)).length;
-		await change(address, (page) => ({
-			remarks: page.remarks.filter((remark) => !remarkIds.includes(remark.id)),
-			send: { lostImages, phase: "sent", url: chat.url },
-		}));
-		await store.removeImages(remarkIds);
+		return { lostImages, phase: "sent", url: chat.url };
+	}
+
+	/** Posts reviews in turn, and saves how each one ended before the next. */
+	async function postAll(address: string, snapshots: Array<Snapshot>, isRepeat: boolean) {
+		const ended: Array<{ end: End; snapshot: Snapshot }> = [];
+		for (const [index, snapshot] of snapshots.entries()) {
+			const end = await post(snapshot, isRepeat);
+			ended.push({ end, snapshot });
+			const sentIds = end.phase === "sent" ? snapshot.remarkIds : [];
+			await change(address, (stored) => ({
+				...stored,
+				remarks: stored.remarks.filter((remark) => !sentIds.includes(remark.id)),
+				send: sendAfter(ended, snapshots.slice(index + 1)),
+			}));
+			await store.removeImages(sentIds);
+		}
+		if (ended.some(({ end, snapshot }) => end.phase === "sent" && !snapshot.isMoved)) {
+			await forgetOldPages(address);
+		}
+	}
+
+	/** Removes the records an earlier version left for a site, once a review made since has been sent. */
+	async function forgetOldPages(address: string) {
+		const { movedFrom } = await store.site(siteOf(address));
+		if (movedFrom) {
+			// They go first, since a record that isn't listed any more would be moved again.
+			await store.removePages(movedFrom);
+			await change(address, ({ movedFrom: _, ...stored }) => stored);
+		}
 	}
 
 	return {
-		addArea(
+		addRemark(
 			address: string,
-			{ area, comment, pngBase64 }: Omit<AreaRemark, "id" | "kind"> & { pngBase64: string },
+			{ comment, environment, isPart, pngBase64, subject, title }: Requests["addRemark"]["input"],
 		) {
-			return change(address, async (page) => {
+			return change(address, async (stored) => {
 				const id = newId();
-				await store.saveImage(id, pngBase64);
-				return { ...page, remarks: [...page.remarks, { area, comment, id, kind: "area" }] };
+				let picture: Remark["picture"] = "none";
+				if (pngBase64 !== undefined) {
+					await store.saveImage(id, pngBase64);
+					picture = isPart ? "part" : "whole";
+				}
+				return {
+					...stored,
+					remarks: [...stored.remarks, { ...subject, address, comment, environment, id, picture }],
+					titles: { ...stored.titles, [address]: shortened(title) },
+				};
 			});
 		},
 
-		addText(address: string, { after, before, comment, quote }: Omit<TextRemark, "id" | "kind">) {
-			return change(address, (page) => ({
-				...page,
-				remarks: [...page.remarks, { after, before, comment, id: newId(), kind: "text", quote }],
-			}));
-		},
-
-		async deleteRemark(address: string, { id }: { id: string }) {
-			const page = await change(address, (current) => {
-				assertUnlocked(address, current, id);
-				return { ...current, remarks: current.remarks.filter((remark) => remark.id !== id) };
+		/** Leaves the remark out of everything, and keeps it for a while so it can be put back. */
+		deleteRemark(address: string, { id }: { id: string }) {
+			return change(address, (stored) => {
+				assertUnlocked(address, stored, id);
+				return {
+					...stored,
+					remarks: stored.remarks.map((remark) =>
+						remark.id === id ? { ...remark, deletedAt: now() } : remark,
+					),
+				};
 			});
-			await store.removeImages([id]);
-			return page;
 		},
 
 		editRemark(address: string, { comment, id }: { comment: string; id: string }) {
-			return change(address, (page) => {
-				assertUnlocked(address, page, id);
+			return change(address, (stored) => {
+				assertUnlocked(address, stored, id);
 				return {
-					...page,
-					remarks: page.remarks.map((remark) =>
+					...stored,
+					remarks: stored.remarks.map((remark) =>
 						remark.id === id ? { ...remark, comment } : remark,
 					),
 				};
@@ -231,48 +289,98 @@ export function createReviews({ callNative, newId, store }: Dependencies) {
 			return image;
 		},
 
-		async page(address: string): Promise<PageView> {
-			return view(address, await store.page(address));
+		restoreRemark(address: string, { id }: { id: string }) {
+			return change(address, (stored) => {
+				if (!stored.remarks.some((remark) => remark.id === id)) {
+					throw new Failure("remark_not_found", "This remark can't be brought back any more.");
+				}
+				return {
+					...stored,
+					remarks: stored.remarks.map((remark) => {
+						const { deletedAt: _, ...restored } = remark;
+						return remark.id === id ? restored : remark;
+					}),
+				};
+			});
 		},
 
-		/** Without a target, it only sends an unconfirmed review again. */
-		async send(address: string, target?: Target): Promise<PageView> {
-			const claimed = await claim(address, target);
+		async review(address: string): Promise<SiteView> {
+			return view(address, await store.site(siteOf(address)));
+		},
+
+		/** Without a destination, it only sends what's unconfirmed again. */
+		async send(address: string, destination?: Requests["send"]["input"]): Promise<SiteView> {
+			const claimed = await claim(address, destination);
 			try {
-				if (claimed.snapshot) {
-					await post(address, claimed.snapshot, true);
+				if (claimed.snapshots) {
+					await postAll(address, claimed.snapshots, true);
 				} else {
-					const prepared = await prepare(address, claimed.target, claimed.remarks, claimed.chat);
+					const prepared = await prepare(address, claimed);
 					if ("refused" in prepared) {
-						await change(address, (page) => ({ ...page, send: prepared.refused }));
+						await change(address, (stored) => ({ ...stored, send: prepared.refused }));
 					} else {
-						await post(address, prepared.snapshot, false);
+						await postAll(address, [prepared.snapshot], false);
 					}
 				}
 			} finally {
-				sending.delete(address);
+				sending.delete(siteOf(address));
 			}
-			return this.page(address);
+			return this.review(address);
 		},
 
 		startOver(address: string) {
-			return change(address, (page) => {
-				if (sending.has(address)) {
+			return change(address, (stored) => {
+				if (sending.has(siteOf(address))) {
 					throw new Failure("already_sending", "This review is being sent.");
 				}
-				return page.send.phase === "unconfirmed" ? { ...page, send: { phase: "idle" } } : page;
+				return stored.send.phase === "unconfirmed"
+					? { ...stored, send: { phase: "idle" } }
+					: stored;
 			});
 		},
 	};
 }
 
-function failedSend(reply: NativeFailure, snapshot: Snapshot, isRepeat: boolean): StoredSend {
+/** The remarks that weren't deleted. */
+const present = (remarks: ReadonlyArray<StoredRemark>): Array<Remark> =>
+	remarks.filter(({ deletedAt }) => deletedAt === undefined);
+
+/** Cuts between characters, since half a character can't be sent. */
+const shortened = (title: string) => Array.from(title.trim()).slice(0, LONGEST_TITLE).join("");
+
+const remarkIdsOf = (snapshots: ReadonlyArray<Snapshot>) =>
+	snapshots.flatMap(({ remarkIds }) => remarkIds);
+
+/** Where a site's send stands after some of its reviews ended, with the others still to be tried. */
+function sendAfter(
+	ended: ReadonlyArray<{ end: End; snapshot: Snapshot }>,
+	waiting: ReadonlyArray<Snapshot>,
+): StoredSend {
+	const ends = ended.map(({ end }) => end);
+	const snapshots = [
+		...ended.flatMap(({ end, snapshot }) => (end.phase === "unconfirmed" ? [snapshot] : [])),
+		...waiting,
+	];
+	if (snapshots.length > 0) {
+		const reason = ends.find((end) => end.phase === "unconfirmed")?.reason ?? STOPPED_WHILE_SENDING;
+		return { phase: "unconfirmed", reason, snapshots };
+	}
+	const refused = ends.find((end) => end.phase === "refused");
+	const sent = ends.filter((end) => end.phase === "sent");
+	const last = sent.at(-1);
+	if (refused || !last) {
+		return refused ?? { phase: "idle" };
+	}
+	return { ...last, lostImages: sent.reduce((total, { lostImages }) => total + lostImages, 0) };
+}
+
+function failedSend(reply: NativeFailure, snapshot: Snapshot, isRepeat: boolean): End {
 	const { delivery, message: reason, status } = reply;
 	const neverAccepted = isRepeat
 		? status !== undefined && NEVER_ACCEPTED.has(status)
 		: delivery === "refused";
 	if (!neverAccepted) {
-		return { phase: "unconfirmed", reason, snapshot };
+		return { phase: "unconfirmed", reason };
 	}
 	const chat = status !== undefined && CHAT_UNUSABLE.has(status) ? undefined : snapshot.chat;
 	return { chat, phase: "refused", reason };
@@ -287,7 +395,11 @@ function sendState(stored: StoredSend, sendingIds: Array<string> | undefined): S
 		case "refused":
 			return { phase: "refused", reason: stored.reason };
 		case "unconfirmed":
-			return { lockedIds: stored.snapshot.remarkIds, phase: "unconfirmed", reason: stored.reason };
+			return {
+				lockedIds: remarkIdsOf(stored.snapshots),
+				phase: "unconfirmed",
+				reason: stored.reason,
+			};
 		case "idle":
 		case "sent":
 			return stored;

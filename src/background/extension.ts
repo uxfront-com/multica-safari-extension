@@ -1,14 +1,24 @@
 import type Browser from "webextension-polyfill";
 import type { Runtime, Tabs } from "webextension-polyfill";
 
-import type { Area, Reply, Request, Requests, RequestType } from "../shared/messages.js";
-import { pageAddress } from "./address.js";
+import type {
+	Area,
+	PageMessage,
+	Reply,
+	Request,
+	Requests,
+	RequestType,
+	Settings,
+} from "../shared/messages.js";
+import { pageAddress, siteOf } from "./address.js";
 import { cropImage } from "./capture.js";
+import { createEntryPoints } from "./entry-points.js";
 import { describeFailure, Failure } from "./failure.js";
+import { movePages } from "./migrate.js";
 import { createCallNative } from "./native.js";
 import { createReviewMode } from "./review-mode.js";
 import { createReviews } from "./reviews.js";
-import { createStore } from "./store.js";
+import { createDrafts, createStore } from "./store.js";
 import { createTargets } from "./targets.js";
 
 interface Page {
@@ -24,20 +34,49 @@ type Handlers = {
 /** Wires the background script to Safari. */
 export function startBackground(browser: typeof Browser): void {
 	const store = createStore(browser.storage.local);
+	const drafts = createDrafts(browser.storage.session);
+	/** Why the remarks of an earlier version couldn't be moved, if they couldn't. The next start tries again. */
+	const moveProblem = movePages(browser.storage.local, store).then(
+		() => undefined,
+		(error: unknown) =>
+			`Your remarks from before the update couldn't be moved (${describeFailure(error).message}). They're still saved, and the extension tries again the next time it starts.`,
+	);
 	const callNative = createCallNative((application, message) =>
 		browser.runtime.sendNativeMessage(application, message),
 	);
-	const reviews = createReviews({ callNative, newId: () => crypto.randomUUID(), store });
+	const reviews = createReviews({
+		callNative,
+		newId: () => crypto.randomUUID(),
+		now: () => Date.now(),
+		store,
+	});
 	const targets = createTargets(store, callNative);
+	async function sendToTab(tabId: number, message: PageMessage) {
+		await browser.tabs.sendMessage(tabId, message);
+	}
 	const reviewMode = createReviewMode({
 		inject: async (tabId) => {
 			await browser.scripting.executeScript({ files: ["content.js"], target: { tabId } });
 		},
-		sendToTab: async (tabId, message) => {
-			await browser.tabs.sendMessage(tabId, message);
-		},
+		sendToTab,
 		session: browser.storage.session,
 	});
+	const entryPoints = createEntryPoints({
+		createItem: async (item) => {
+			// The item outlives this script, and Safari refuses a second one with its id.
+			await browser.contextMenus.removeAll();
+			browser.contextMenus.create(item);
+		},
+		sendToTab,
+		turnOn: reviewMode.turnOn,
+	});
+
+	async function withShortcut(settings: Omit<Settings, "shortcut">): Promise<Settings> {
+		const commands = await browser.commands.getAll();
+		const shortcut = commands.find(({ name }) => name === "_execute_action")?.shortcut;
+		// It's empty when the person took the shortcut away.
+		return shortcut ? { ...settings, shortcut } : settings;
+	}
 
 	async function capture({ tab, tabId }: Page, area: Area, viewportWidth: number) {
 		const image = await browser.tabs.captureVisibleTab(tab.windowId, { format: "png" });
@@ -53,16 +92,25 @@ export function startBackground(browser: typeof Browser): void {
 	}
 
 	const handlers: Handlers = {
-		addArea: ({ address }, input) => reviews.addArea(address, input),
-		addText: ({ address }, input) => reviews.addText(address, input),
+		addRemark: ({ address }, input) => reviews.addRemark(address, input),
 		capture: (page, { area, viewportWidth }) => capture(page, area, viewportWidth),
 		deleteRemark: ({ address }, input) => reviews.deleteRemark(address, input),
+		draft: ({ address }) => drafts.draft(address),
 		editRemark: ({ address }, input) => reviews.editRemark(address, input),
 		image: (_page, input) => reviews.image(input),
-		page: ({ address }) => reviews.page(address),
+		keepDraft: ({ address }, { draft }) => drafts.keepDraft(address, draft),
+		restoreRemark: ({ address }, input) => reviews.restoreRemark(address, input),
 		retry: ({ address }) => reviews.send(address),
-		send: ({ address }, { agentId, projectId, workspaceId }) =>
-			reviews.send(address, { agentId, projectId, workspaceId }),
+		review: async ({ address }) => ({
+			...(await reviews.review(address)),
+			moveProblem: await moveProblem,
+		}),
+		saveSettings: async ({ address }, input) =>
+			withShortcut(await store.saveSettings(siteOf(address), input)),
+		send: ({ address }, { agentId, agentName, projectId, workspaceId }) =>
+			reviews.send(address, { agentId, agentName, projectId, workspaceId }),
+		sendTarget: ({ address }) => targets.sendTarget(address),
+		settings: async ({ address }) => withShortcut(await store.settings(siteOf(address))),
 		startOver: ({ address }) => reviews.startOver(address),
 		targets: ({ address }, { workspaceId }) => targets.targets(address, workspaceId),
 		turnOff: async ({ tabId }) => {
@@ -83,6 +131,8 @@ export function startBackground(browser: typeof Browser): void {
 			if (sender.id !== browser.runtime.id || !page || !isRequest(message, handlers)) {
 				throw new Failure("not_allowed", "The extension doesn't answer this request.");
 			}
+			// Every answer about remarks needs them in their new place.
+			await moveProblem;
 			return { ok: true, value: await handle(message.type, page, message) };
 		} catch (error) {
 			return { ...describeFailure(error), ok: false };
@@ -93,6 +143,10 @@ export function startBackground(browser: typeof Browser): void {
 	browser.action.onClicked.addListener((tab) => {
 		void reviewMode.toggle(tab);
 	});
+	browser.contextMenus.onClicked.addListener((info, tab) => {
+		void entryPoints.itemClicked(info, tab);
+	});
+	void entryPoints.addItem();
 	browser.tabs.onRemoved.addListener((tabId) => {
 		void reviewMode.forget(tabId);
 	});

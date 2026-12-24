@@ -1,23 +1,23 @@
-import type { Option, PageView, SendState } from "../shared/messages.js";
+import type { Option, SendState, SiteView } from "../shared/messages.js";
 import type { Ask } from "./ask.js";
 import { reasonOf } from "./ask.js";
 import { button, element, refill } from "./dom.js";
 
 interface Actions {
 	ask: Ask;
-	/** Takes what the page holds after a change. */
-	changed: (view: PageView) => void;
+	/** Takes what the site holds after a change. */
+	changed: (view: SiteView) => void;
 	announce: (text: string) => void;
-	/** Tells how a send ended when the person has gone on to another page. */
-	endedElsewhere: (address: string, text: string) => void;
+	/** Tells how a send ended when the person has closed this panel. */
+	endedUnseen: (text: string) => void;
 	/** Whether a comment is open that a send would leave out. */
 	hasUnsaved: () => boolean;
 }
 
 type Loading = "none" | "workspaces" | "targets" | "done" | { problem: string };
 
-/** Chooses where the page's review goes, sends it, and shows how that went. */
-export function createSendPanel({ announce, ask, changed, endedElsewhere, hasUnsaved }: Actions) {
+/** Chooses where the site's review goes, sends it, and shows how that went. */
+export function createSendPanel({ announce, ask, changed, endedUnseen, hasUnsaved }: Actions) {
 	const workspace = createChoice("Workspace", () => void loadTargets());
 	const project = createChoice("Project", render);
 	const agent = createChoice("Agent", render);
@@ -28,14 +28,14 @@ export function createSendPanel({ announce, ask, changed, endedElsewhere, hasUns
 		element("h2", {}, "Send"),
 		body,
 	);
-	let view: PageView = { address: "", remarks: [], send: { phase: "idle" } };
+	let view: SiteView = { address: "", remarks: [], send: { phase: "idle" }, titles: {} };
 	let loading: Loading = "none";
 	/** Counts the loads, so a slow answer can't replace a newer one. */
 	let loads = 0;
-	/** The addresses of the pages whose review this panel is sending. */
-	const pending = new Set<string>();
+	/** Whether this panel is sending the site's review. */
+	let isSending = false;
 	let isStartingOver = false;
-	/** Why the last request itself failed, which the page's send state doesn't hold. */
+	/** Why the last request itself failed, which the site's send state doesn't hold. */
 	let problem: string | undefined;
 
 	async function load(
@@ -84,36 +84,33 @@ export function createSendPanel({ announce, ask, changed, endedElsewhere, hasUns
 			}
 		});
 
-	/** Runs a send or a retry, and shows how it ended, unless the person has moved on to another page. */
-	async function run(request: () => Promise<PageView>, lockedIds: Array<string>) {
-		const { address } = view;
-		if (pending.has(address)) {
+	/** Runs a send or a retry, and shows how it ended. */
+	async function run(request: () => Promise<SiteView>, lockedIds: Array<string>) {
+		if (isSending) {
 			return;
 		}
-		pending.add(address);
+		isSending = true;
 		problem = undefined;
 		isStartingOver = false;
 		changed({ ...view, send: { lockedIds, phase: "sending" } });
-		let next: PageView | undefined;
-		let failure: string | undefined;
+		let next: SiteView | undefined;
 		try {
 			next = await request();
 		} catch (error) {
-			failure = reasonOf(error);
+			problem = reasonOf(error);
 		}
-		pending.delete(address);
-		if (view.address !== address) {
+		isSending = false;
+		if (sheet.hidden) {
 			const text = next
-				? endElsewhere(address, next.send.phase)
-				: `It isn't clear how the review of ${address} ended. Go back to that page to see.`;
+				? UNSEEN_ENDS[next.send.phase]
+				: "It isn't clear how the review ended. Open Send to see.";
 			if (text !== undefined) {
-				endedElsewhere(address, text);
+				endedUnseen(text);
 			}
-			return;
 		}
-		problem = failure;
 		changed(
-			next ?? (await ask("page", {}).catch(() => ({ ...view, send: { phase: "idle" as const } }))),
+			next ??
+				(await ask("review", {}).catch(() => ({ ...view, send: { phase: "idle" as const } }))),
 		);
 	}
 
@@ -122,6 +119,7 @@ export function createSendPanel({ announce, ask, changed, endedElsewhere, hasUns
 			agentId: agent.value(),
 			projectId: project.value(),
 			workspaceId: workspace.value(),
+			agentName: agent.name(),
 		};
 		void run(
 			() => ask("send", target),
@@ -176,9 +174,19 @@ export function createSendPanel({ announce, ask, changed, endedElsewhere, hasUns
 			}
 			fields.push(project.element, agent.element);
 		}
+		const elsewhere = view.remarks.filter(({ address }) => address !== view.address).length;
 		const isChosen = [workspace, project, agent].every((choice) => choice.value() !== "");
 		return [
 			...fields,
+			...(elsewhere > 0
+				? [
+						quiet(
+							elsewhere === 1
+								? "1 of these remarks is on another page of this site."
+								: `${elsewhere} of these remarks are on other pages of this site.`,
+						),
+					]
+				: []),
 			...(hasUnsaved()
 				? [quiet("You have a comment open. Save it first if it should be sent.")]
 				: []),
@@ -199,7 +207,7 @@ export function createSendPanel({ announce, ask, changed, endedElsewhere, hasUns
 			case "refused":
 				return [
 					alert(state.reason),
-					quiet("Nothing was sent, and your remarks are as you left them."),
+					quiet("These remarks weren't sent, and they're as you left them."),
 				];
 			case "sent":
 				return sent(state);
@@ -280,8 +288,8 @@ export function createSendPanel({ announce, ask, changed, endedElsewhere, hasUns
 
 	return {
 		element: sheet,
-		/** Whether this panel is sending the page's review, so it gets the end without asking for it. */
-		isSending: () => pending.has(view.address),
+		/** Whether this panel is sending the site's review, so it gets the end without asking for it. */
+		isSending: () => isSending,
 		/** Shows the panel afresh, with the lists read again. */
 		open() {
 			loading = "none";
@@ -290,14 +298,11 @@ export function createSendPanel({ announce, ask, changed, endedElsewhere, hasUns
 			render();
 			loadIfNeeded();
 		},
-		update(next: PageView) {
+		update(next: SiteView) {
 			const before = view;
 			view = next;
 			const { phase } = next.send;
-			if (next.address !== before.address) {
-				problem = undefined;
-				isStartingOver = false;
-			} else if (phase !== before.send.phase) {
+			if (phase !== before.send.phase) {
 				announce(ANNOUNCEMENTS[phase]);
 				isStartingOver = false;
 			}
@@ -315,20 +320,12 @@ const ANNOUNCEMENTS: Record<SendState["phase"], string> = {
 	unconfirmed: "Multica hasn't confirmed the review",
 };
 
-/** What a person on another page needs to know about a send, if anything. */
-function endElsewhere(address: string, phase: SendState["phase"]): string | undefined {
-	switch (phase) {
-		case "refused":
-			return `The review of ${address} wasn't sent. Go back to that page to see why.`;
-		case "unconfirmed":
-			return `Multica hasn't confirmed the review of ${address}, so it may have arrived. Go back to that page to retry it.`;
-		case "idle":
-		case "sending":
-		case "sent":
-			// It arrived, or someone has since dealt with it in another tab.
-			return undefined;
-	}
-}
+/** What a person who closed the panel needs to know about how a send ended, if anything. */
+const UNSEEN_ENDS: Partial<Record<SendState["phase"], string>> = {
+	refused: "Your review wasn't sent. Open Send to see why.",
+	unconfirmed:
+		"Multica hasn't confirmed your review, so it may have arrived. Open Send to retry it.",
+};
 
 function sent({ lostImages, url }: SendState & { phase: "sent" }): Array<HTMLElement> {
 	const link = element(
@@ -368,6 +365,7 @@ function createChoice(label: string, choose: () => void) {
 			select.value = kept ?? selected ?? only ?? "";
 		},
 		isEmpty: () => options.length === 0,
+		name: () => options.find(({ id }) => id === select.value)?.name ?? "",
 		value: () => select.value,
 	};
 }

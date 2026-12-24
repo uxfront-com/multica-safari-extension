@@ -6,6 +6,7 @@ import {
 	markedText,
 	selectText,
 	test,
+	TEXT_REQUEST,
 } from "./extension.js";
 import { showsMark } from "./pixels.js";
 
@@ -100,9 +101,7 @@ test("scrolls to marks far to the side, and deep in a tall paragraph", async ({ 
 });
 
 test("shows what another tab changed, once this one is looked at again", async ({ page }) => {
-	await page.evaluate(() =>
-		toBackground({ after: "", before: "", comment: "Elsewhere", quote: "Buy", type: "addText" }),
-	);
+	await page.evaluate((request) => toBackground(request), TEXT_REQUEST);
 	await expect(page.getByRole("button", { name: "Remarks 2" })).toBeVisible();
 	await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
 	await expect(page.getByRole("button", { name: "Remarks 3" })).toBeVisible();

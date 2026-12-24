@@ -1,10 +1,11 @@
-import type { Area, PageView, Remark, Requests, RequestType } from "../shared/messages.js";
+import type { Area, Remark, Requests, RequestType, SiteView } from "../shared/messages.js";
 import { reasonOf } from "./ask.js";
 import type { Ask } from "./ask.js";
 import { createComposer } from "./composer.js";
 import type { Composer } from "./composer.js";
 import { button, element } from "./dom.js";
 import { clamp, createAreaDrawing, placeBox } from "./draw-area.js";
+import { readEnvironment } from "./environment.js";
 import { createNotices } from "./notices.js";
 import { quoteOf } from "./quote.js";
 import { createSendPanel } from "./send-panel.js";
@@ -41,18 +42,22 @@ const KEPT_EVENTS = [
 
 /** What a person asks for. Each one takes the notices away, since they're about what came before. */
 const ACTIONS = new Set<RequestType>([
-	"addArea",
-	"addText",
+	"addRemark",
 	"deleteRemark",
 	"editRemark",
+	"restoreRemark",
 	"retry",
 	"send",
 	"startOver",
 	"turnOff",
 ]);
 
-/** The notice that the page's remarks can't be read, which goes once they can. */
-const UNREAD_PAGE = "page";
+/** The notice that the site's remarks can't be read, which goes once they can. */
+const UNREAD_REVIEW = "review";
+/** The notice that an earlier version's remarks couldn't be moved. */
+const UNMOVED = "unmoved";
+/** The notice of how a send ended while its panel was closed. */
+const ENDED_SEND = "send";
 /** The notice about the last thing that went wrong. */
 const PROBLEM = "problem";
 
@@ -64,8 +69,15 @@ interface Draft {
 	area?: Area;
 }
 
-/** Adds the interface to the page, and returns a function that removes every trace of it. */
-export function showInterface(request: Ask): () => void {
+interface Interface {
+	/** Opens a comment on the selected text. */
+	commentOnThis: () => void;
+	/** Removes every trace of the interface. */
+	remove: () => void;
+}
+
+/** Adds the interface to the page. */
+export function showInterface(request: Ask): Interface {
 	const host = document.createElement("multica-review");
 	const root = host.attachShadow({ mode: "closed" });
 	// A constructed style sheet, since a page's content security policy can block a style element.
@@ -76,7 +88,7 @@ export function showInterface(request: Ask): () => void {
 	const ending = new AbortController();
 	const { signal } = ending;
 	const textMarks = createTextMarks();
-	let view: PageView = { address: "", remarks: [], send: { phase: "idle" } };
+	let view: SiteView = { address: "", remarks: [], send: { phase: "idle" }, titles: {} };
 	let openSheet: Sheet | undefined;
 	let draft: Draft | undefined;
 	let drawing: ReturnType<typeof createAreaDrawing> | undefined;
@@ -108,14 +120,14 @@ export function showInterface(request: Ask): () => void {
 		ask,
 		changed,
 		failed: fail,
-		isOnPage: (remark) => remark.kind === "area" || textMarks.rangeOf(remark.id) !== undefined,
+		isOnPage: (remark) => remark.kind !== "text" || textMarks.rangeOf(remark.id) !== undefined,
 		select,
 	});
 	const sendPanel = createSendPanel({
 		announce,
 		ask,
 		changed,
-		endedElsewhere: (address, text) => notices.show(address, text),
+		endedUnseen: (text) => notices.show(ENDED_SEND, text),
 		hasUnsaved: () => draft?.composer.isChanged() === true || sidebar.hasUnsaved(),
 	});
 	const sheets = { remarks: sidebar.element, send: sendPanel.element };
@@ -147,7 +159,9 @@ export function showInterface(request: Ask): () => void {
 		notices.show(PROBLEM, reasonOf(error));
 	}
 
-	function setView(next: PageView) {
+	const onThisPage = (remark: Remark) => remark.address === view.address;
+
+	function setView(next: SiteView) {
 		let lostComment = false;
 		if (view.address !== "" && next.address !== view.address) {
 			// The page moved on without a reload, so what was being written has lost its subject.
@@ -156,11 +170,9 @@ export function showInterface(request: Ask): () => void {
 			stopDrawing();
 			current = undefined;
 			notices.clear(PROBLEM);
-			// This page's own panel says how its send ended.
-			notices.clear(next.address);
 		}
 		view = next;
-		textMarks.update(view.remarks);
+		textMarks.update(view.remarks.filter(onThisPage));
 		showMarks();
 		toolbar.update(view, openSheet);
 		sidebar.update(view);
@@ -171,7 +183,7 @@ export function showInterface(request: Ask): () => void {
 	}
 
 	/** Takes the answer to a change, unless it's about a page the person has left. */
-	function changed(next: PageView) {
+	function changed(next: SiteView) {
 		if (next.address === view.address) {
 			setView(next);
 		} else {
@@ -180,19 +192,22 @@ export function showInterface(request: Ask): () => void {
 	}
 
 	function refresh() {
-		ask("page", {}).then(
+		ask("review", {}).then(
 			(next) => {
-				notices.clear(UNREAD_PAGE);
+				notices.clear(UNREAD_REVIEW);
+				if (next.moveProblem !== undefined) {
+					notices.show(UNMOVED, next.moveProblem);
+				}
 				setView(next);
 			},
-			(error: unknown) => notices.show(UNREAD_PAGE, reasonOf(error)),
+			(error: unknown) => notices.show(UNREAD_REVIEW, reasonOf(error)),
 		);
 	}
 
 	function showMarks() {
 		areaMarks.replaceChildren();
 		for (const [index, remark] of view.remarks.entries()) {
-			if (remark.kind === "area") {
+			if (remark.kind === "area" && onThisPage(remark)) {
 				addAreaMark(remark.area, String(index + 1), remark.id === current);
 			}
 		}
@@ -229,6 +244,7 @@ export function showInterface(request: Ask): () => void {
 		openSheet = sheet;
 		sheets[sheet].hidden = false;
 		if (sheet === "send") {
+			notices.clear(ENDED_SEND);
 			sendPanel.open();
 		}
 		sidebar.update(view);
@@ -259,7 +275,7 @@ export function showInterface(request: Ask): () => void {
 				left: x + width / 2 - innerWidth / 2,
 				top: y + height / 2 - innerHeight / 2,
 			});
-		} else {
+		} else if (remark.kind === "text") {
 			const range = textMarks.rangeOf(remark.id);
 			range?.startContainer.parentElement?.scrollIntoView({ behavior: "instant", block: "center" });
 			const { left, top } = range?.getBoundingClientRect() ?? new DOMRect();
@@ -304,21 +320,22 @@ export function showInterface(request: Ask): () => void {
 		if (!quote || draft) {
 			return;
 		}
+		const environment = readEnvironment();
 		openDraft({
 			composer: createComposer({
 				cancel: cancelDraft,
 				typed: () => sendPanel.update(view),
 				label: "Comment on the selected text",
-				save: (comment) => saveDraft(() => ask("addText", { ...quote, comment })),
+				save: (comment) => saveDraft({ comment, environment, subject: { ...quote, kind: "text" } }),
 				subject: element("blockquote", {}, quote.quote),
 			}),
 			where: () => endOf(range),
 		});
 	}
 
-	async function saveDraft(add: () => Promise<PageView>) {
+	async function saveDraft(remark: Omit<Requests["addRemark"]["input"], "title">) {
 		const saved = draft;
-		const next = await add();
+		const next = await ask("addRemark", { ...remark, title: document.title });
 		if (draft !== saved) {
 			// The page moved on during the save, and a comment on the new page may be open.
 			changed(next);
@@ -357,6 +374,7 @@ export function showInterface(request: Ask): () => void {
 		stopDrawing();
 		const onPage = { ...area, x: area.x + scrollX, y: area.y + scrollY };
 		const { address } = view;
+		const environment = readEnvironment();
 		let pngBase64: string;
 		try {
 			pngBase64 = await capture(area);
@@ -374,7 +392,13 @@ export function showInterface(request: Ask): () => void {
 				cancel: cancelDraft,
 				typed: () => sendPanel.update(view),
 				label: "Comment on the area",
-				save: (comment) => saveDraft(() => ask("addArea", { area: onPage, comment, pngBase64 })),
+				save: (comment) =>
+					saveDraft({
+						comment,
+						environment,
+						pngBase64,
+						subject: { area: onPage, kind: "area" },
+					}),
 				subject: screenshot(async () => pngBase64, fail),
 			}),
 			where: () => new DOMRect(onPage.x - scrollX, onPage.y - scrollY, area.width, area.height),
@@ -410,6 +434,26 @@ export function showInterface(request: Ask): () => void {
 		selected = range && range.toString().trim() !== "" ? range.cloneRange() : undefined;
 		commentButton.hidden = !selected;
 		followScroll();
+	}
+
+	/** Comments on the text that's selected, for the item in the menu of a right-click. */
+	function commentOnThis() {
+		if (isCapturing) {
+			return;
+		}
+		if (draft?.composer.isChanged()) {
+			draft.composer.focus();
+			return;
+		}
+		closeDraft();
+		stopDrawing();
+		// The menu takes the pointer, so the page may never hear that the button went up.
+		pointerIsDown = false;
+		offerComment();
+		commentOnText();
+		if (!draft) {
+			fail(new Error("Select the text you want to comment on, or use “Comment on an area”."));
+		}
 	}
 
 	function onKeyDown(event: KeyboardEvent) {
@@ -543,8 +587,11 @@ export function showInterface(request: Ask): () => void {
 		} else if (view.send.phase === "sending" && !sendPanel.isSending()) {
 			// The send was started before a reload, or in another tab.
 			refresh();
-		} else if (textChanged && view.remarks.some((remark) => remark.kind === "text")) {
-			textMarks.update(view.remarks);
+		} else if (
+			textChanged &&
+			view.remarks.some((remark) => remark.kind === "text" && onThisPage(remark))
+		) {
+			textMarks.update(view.remarks.filter(onThisPage));
 			showMarks();
 			sidebar.update(view);
 		}
@@ -554,12 +601,15 @@ export function showInterface(request: Ask): () => void {
 	document.documentElement.append(host);
 	toolbar.update(view, openSheet);
 	refresh();
-	return () => {
-		ending.abort();
-		observer.disconnect();
-		clearInterval(check);
-		textMarks.remove();
-		host.remove();
+	return {
+		commentOnThis,
+		remove() {
+			ending.abort();
+			observer.disconnect();
+			clearInterval(check);
+			textMarks.remove();
+			host.remove();
+		},
 	};
 }
 

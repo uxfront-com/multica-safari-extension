@@ -1,5 +1,5 @@
-import type { PageView } from "../../src/shared/messages.js";
-import { expect, test } from "./extension.js";
+import type { SiteView } from "../../src/shared/messages.js";
+import { expect, test, TEXT_REQUEST } from "./extension.js";
 import { pixelsOf } from "./pixels.js";
 
 const LOCAL = "http://localhost:4319/article.html";
@@ -40,21 +40,16 @@ for (const scale of [1, 2]) {
 
 test("sends a review from a page to Multica", async ({ extension, page }) => {
 	await page.goto(LOCAL);
-	const view = await page.evaluate(async () => {
-		await toBackground({
-			after: "",
-			before: "",
-			comment: "Old",
-			quote: "2 for 1",
-			type: "addText",
-		});
+	const view = await page.evaluate(async (request) => {
+		await toBackground(request);
 		return toBackground({
 			agentId: "agent-1",
+			agentName: "Triager",
 			projectId: "project-1",
 			type: "send",
 			workspaceId: "workspace-1",
 		});
-	});
+	}, TEXT_REQUEST);
 	expect(view).toMatchObject({ ok: true, value: { remarks: [], send: { phase: "sent" } } });
 	expect([...extension.multica.held.values()][0]?.content).toContain(`Page: <${LOCAL}>`);
 });
@@ -136,27 +131,46 @@ test("answers every request about remarks and targets", async ({ extension, page
 		}
 		return reply.value;
 	};
-	await ask({ after: "", before: "", comment: "Old", quote: "2 for 1", type: "addText" });
-	const added = await ask<PageView>({
-		area: { height: 80, width: 120, x: 40, y: 900 },
+	await ask(TEXT_REQUEST);
+	const added = await ask<SiteView>({
+		...TEXT_REQUEST,
 		comment: "Logo",
 		pngBase64: "iVBORw0",
-		type: "addArea",
+		subject: { area: { height: 80, width: 120, x: 40, y: 900 }, kind: "area" },
 	});
 	const [text, area] = added.remarks.map((remark) => remark.id);
 	const edited = await ask({ comment: "New", id: text, type: "editRemark" });
 	const image = await ask({ id: area, type: "image" });
 	await ask({ id: area, type: "deleteRemark" });
+	const left = await ask({ type: "review" });
+	const restored = await ask({ id: area, type: "restoreRemark" });
 	const startedOver = await ask({ type: "startOver" });
-	const left = await ask({ type: "page" });
 	const targets = await ask({ type: "targets", workspaceId: "workspace-1" });
+	const sendTarget = await ask({ type: "sendTarget" });
+	const draft = { comment: "Half", remarkId: text, subject: TEXT_REQUEST.subject };
+	await ask({ draft, type: "keepDraft" });
+	const kept = await ask({ type: "draft" });
+	await ask({ draft: null, type: "keepDraft" });
+	const removed = await ask({ type: "draft" });
+	const saved = await ask({ side: "left", type: "saveSettings" });
+	const settings = await ask({ type: "settings" });
 
-	expect({ edited, image, left, startedOver, targets }).toMatchObject({
+	expect({ edited, image, left, restored, startedOver, targets }).toMatchObject({
 		edited: { address: LOCAL, remarks: [{ comment: "New" }, { comment: "Logo" }] },
 		image: "iVBORw0",
 		left: { remarks: [{ comment: "New" }] },
+		restored: { remarks: [{ comment: "New" }, { comment: "Logo", picture: "whole" }] },
 		startedOver: { send: { phase: "idle" } },
 		targets: { agents: [{ id: "agent-1" }], projects: [{ id: "project-1" }] },
 	});
+	expect({ kept, removed, sendTarget }).toEqual({ kept: draft, removed: null, sendTarget: null });
+	expect(settings).toEqual({
+		isFolded: true,
+		letterKeys: true,
+		shortcut: "MacCtrl+Shift+R",
+		side: "left",
+		toolbar: "center",
+	});
+	expect(saved).toEqual(settings);
 	expect(extension.multica.requestsFor("targets")).toHaveLength(1);
 });

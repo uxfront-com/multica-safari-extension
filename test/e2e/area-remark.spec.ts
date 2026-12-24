@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import type { PageView } from "../../src/shared/messages.js";
+import type { SiteView } from "../../src/shared/messages.js";
 import {
 	commentOnArea,
 	commentOnText,
@@ -18,7 +18,7 @@ const FIELD = { name: "Comment on the area" };
 /** Every saved area remark, with its screenshot. */
 async function savedAreas(page: Page) {
 	return page.evaluate(async () => {
-		const reply = await toBackground<PageView>({ type: "page" });
+		const reply = await toBackground<SiteView>({ type: "review" });
 		const areas = reply.ok ? reply.value.remarks.filter((remark) => remark.kind === "area") : [];
 		return Promise.all(
 			areas.map(async (remark) => {

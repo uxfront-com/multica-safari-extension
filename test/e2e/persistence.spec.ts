@@ -91,7 +91,7 @@ test("a save that ends on the app's next page leaves the comment open there", as
 }) => {
 	await page.goto(LOCAL);
 	await extension.clickButton();
-	await interceptAnswers(page, "addText", { delay: 1500 });
+	await interceptAnswers(page, "addRemark", { delay: 1500 });
 	await selectText(page, "#offer", "2 for 1");
 	await page.keyboard.press("Alt+KeyC");
 	await page.keyboard.type("On the first page");
