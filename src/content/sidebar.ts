@@ -1,4 +1,4 @@
-import type { PageView, Remark } from "../shared/messages.js";
+import type { Remark, SiteView } from "../shared/messages.js";
 import type { Ask } from "./ask.js";
 import { createComposer } from "./composer.js";
 import type { Composer } from "./composer.js";
@@ -6,14 +6,14 @@ import { button, drawImage, element, refill } from "./dom.js";
 
 interface Actions {
 	ask: Ask;
-	/** Takes what the page holds after a change. */
-	changed: (view: PageView) => void;
+	/** Takes what the site holds after a change. */
+	changed: (view: SiteView) => void;
 	failed: (error: unknown) => void;
 	isOnPage: (remark: Remark) => boolean;
 	select: (remark: Remark) => void;
 }
 
-/** Lists the page's remarks, in the order and with the numbers the agent gets. */
+/** Lists the page's remarks, with the numbers they have in the site's review. */
 export function createSidebar(actions: Actions) {
 	const items = new Map<string, ReturnType<typeof createItem>>();
 	const list = element("ol", { className: "remarks" });
@@ -36,7 +36,8 @@ export function createSidebar(actions: Actions) {
 			[...items.values()].map((item) => item.editor()).find((it) => it?.element.contains(focused)),
 		element: sheet,
 		hasUnsaved: () => [...items.values()].some((item) => item.editor()?.isChanged()),
-		update({ remarks, send }: PageView) {
+		update({ address, remarks: all, send }: SiteView) {
+			const remarks = all.filter((remark) => remark.address === address);
 			const locked = "lockedIds" in send ? send.lockedIds : [];
 			empty.hidden = remarks.length > 0;
 			for (const [id, item] of items) {
@@ -48,7 +49,7 @@ export function createSidebar(actions: Actions) {
 					items.delete(id);
 				}
 			}
-			for (const [index, remark] of remarks.entries()) {
+			for (const remark of remarks) {
 				let item = items.get(remark.id);
 				if (!item) {
 					// Its screenshot can be large, so an item waits until someone looks.
@@ -59,7 +60,7 @@ export function createSidebar(actions: Actions) {
 					items.set(remark.id, item);
 					list.append(item.element);
 				}
-				item.update(remark, index + 1, locked.includes(remark.id));
+				item.update(remark, all.indexOf(remark) + 1, locked.includes(remark.id));
 			}
 		},
 	};

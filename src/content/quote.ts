@@ -1,6 +1,6 @@
-import type { TextRemark } from "../shared/messages.js";
+import type { TextSubject } from "../shared/messages.js";
 
-export type Quote = Pick<TextRemark, "after" | "before" | "quote">;
+export type Quote = Omit<TextSubject, "kind">;
 
 interface Piece {
 	node: Text;

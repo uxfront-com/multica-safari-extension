@@ -1,4 +1,4 @@
-import type { PageView } from "../shared/messages.js";
+import type { SiteView } from "../shared/messages.js";
 import { button, element } from "./dom.js";
 
 export type Sheet = "remarks" | "send";
@@ -52,8 +52,8 @@ export function createToolbar({ drawArea, toggle, turnOff }: Actions) {
 			return true;
 		},
 		sheetButton: (sheet: Sheet) => (sheet === "remarks" ? remarks : send),
-		update(view: PageView, open: Sheet | undefined) {
-			count.textContent = String(view.remarks.length);
+		update({ address, remarks: all }: SiteView, open: Sheet | undefined) {
+			count.textContent = String(all.filter((remark) => remark.address === address).length);
 			remarks.ariaExpanded = String(open === "remarks");
 			send.ariaExpanded = String(open === "send");
 		},

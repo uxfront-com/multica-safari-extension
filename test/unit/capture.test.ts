@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { cropArea } from "../../src/background/capture.js";
+import { assertFits, cropArea } from "../../src/background/capture.js";
 
 const AREA = { height: 50, width: 100, x: 10, y: 20 };
 
@@ -30,4 +30,12 @@ test.each([
 
 test("refuses an area when the page has no width", () => {
 	expect(() => cropArea(AREA, 0, { height: 600, width: 800 })).toThrow("The area is empty");
+});
+
+test("refuses a screenshot that's too large to cross between the extension's scripts", () => {
+	const WEBKIT_LIMIT = 64 * 1024 * 1024;
+	const largest = 47 * 1024 * 1024;
+	expect(() => assertFits(largest)).not.toThrow();
+	expect(() => assertFits(largest + 1)).toThrow("too large");
+	expect((largest / 3) * 4).toBeLessThan(WEBKIT_LIMIT);
 });
