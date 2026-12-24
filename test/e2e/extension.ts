@@ -1,0 +1,234 @@
+import { readFile } from "node:fs/promises";
+
+import { test as base } from "@playwright/test";
+import type { BrowserContext, Page, Route } from "@playwright/test";
+
+import type { Area, Request, RequestType, TurnedOff } from "../../src/shared/messages.js";
+import { FakeMultica } from "../support/fake-multica.js";
+
+export { expect } from "@playwright/test";
+
+const BACKGROUND_PAGE = "https://extension.example/";
+export const LOCAL = "http://localhost:4319/article.html";
+export const SECURE = "https://shop.example/article.html";
+const TAB_ID = 1;
+const WINDOW_ID = 5;
+
+/** The built extension, running in WebKit with stand-ins for Safari's API and for Multica. */
+export class Extension {
+	readonly multica = new FakeMultica();
+	/** Whether the page's tab is the front one in its window. */
+	tabIsActive = true;
+	/** The id that messages from the page's script carry. */
+	senderId = "extension";
+	/** Runs while Safari takes a capture. */
+	duringCapture: () => Promise<void> = async () => {};
+	private readonly injections: Array<Promise<unknown>> = [];
+	private readonly background: Page;
+	private readonly page: Page;
+
+	private constructor(background: Page, page: Page) {
+		this.background = background;
+		this.page = page;
+	}
+
+	static async start(context: BrowserContext, page: Page): Promise<Extension> {
+		const background = await context.newPage();
+		const extension = new Extension(background, page);
+		const content = await readFile("dist/content.js", "utf8");
+		const standInSource = await readFile("test/e2e/browser-stand-in.js", "utf8");
+
+		await background.exposeFunction("toNative", (message: { op: "workspaces" }) =>
+			extension.multica.sendNativeMessage("", message),
+		);
+		await background.exposeFunction("toContent", (message: TurnedOff) =>
+			page.evaluate((received) => {
+				standIn.onMessage.emit(received);
+			}, message),
+		);
+		await background.exposeFunction("injectContent", () => {
+			const injection = page.evaluate(content);
+			extension.injections.push(injection);
+			return injection;
+		});
+		await background.exposeFunction("captureWindow", async (windowId?: number) => {
+			if (windowId !== WINDOW_ID) {
+				throw new Error("Captured another window");
+			}
+			await extension.duringCapture();
+			const image = await page.screenshot({ scale: "device" });
+			return `data:image/png;base64,${image.toString("base64")}`;
+		});
+		await background.exposeFunction("getTab", () => extension.tab());
+		await page.exposeFunction("toBackground", (message: Request) =>
+			background.evaluate(([received, sender]) => standIn.onMessage.emit(received, sender)[0], [
+				message,
+				{ id: extension.senderId, tab: extension.tab() },
+			] as const),
+		);
+		await page.addInitScript({ content: `${standInSource}\ninstallContentBrowser();` });
+
+		// A secure address, since the background script runs in a secure context in Safari too.
+		await background.route(BACKGROUND_PAGE, (route) => route.fulfill({ body: "" }));
+		await background.goto(BACKGROUND_PAGE);
+		await background.evaluate(`${standInSource}\ninstallBackgroundBrowser();`);
+		await background.evaluate(await readFile("dist/background.js", "utf8"));
+		await page.bringToFront();
+
+		page.on("load", () => {
+			void extension.reportLoaded();
+		});
+		return extension;
+	}
+
+	/** Clicks the extension's button in Safari's toolbar. */
+	async clickButton(): Promise<void> {
+		await this.emit("onClicked", this.tab());
+	}
+
+	/** Tells the background script that the tab finished loading, as Safari does. */
+	async reportLoaded(): Promise<void> {
+		await this.emit("onUpdated", TAB_ID, { status: "complete" }, this.tab());
+	}
+
+	/** Tells the background script that the tab was closed. */
+	async reportClosed(): Promise<void> {
+		await this.emit("onRemoved", TAB_ID);
+	}
+
+	private tab() {
+		return { active: this.tabIsActive, id: TAB_ID, url: this.page.url(), windowId: WINDOW_ID };
+	}
+
+	/** Emits an event, then waits for the script it may have added, so a test can also check for none. */
+	private async emit(
+		event: "onClicked" | "onRemoved" | "onUpdated",
+		...values: Array<unknown>
+	): Promise<void> {
+		await this.background.evaluate(
+			async ([name, received]) => {
+				standIn[name].emit(...received);
+				// The stand-ins answer in microtasks, so by the next task the script has been asked for.
+				await new Promise((resolve) => {
+					setTimeout(resolve);
+				});
+			},
+			[event, values] as const,
+		);
+		await Promise.all(this.injections);
+	}
+}
+
+/** Lets the tests see inside the interface, which is closed to every page. */
+const OPEN_ROOTS = `{
+	const attach = Element.prototype.attachShadow;
+	Element.prototype.attachShadow = function () {
+		return attach.call(this, { mode: "open" });
+	};
+}`;
+
+export const test = base.extend<{ extension: Extension; rootIsClosed: boolean }>({
+	rootIsClosed: [false, { option: true }],
+	extension: async ({ context, page, rootIsClosed }, use) => {
+		if (!rootIsClosed) {
+			await page.addInitScript({ content: OPEN_ROOTS });
+		}
+		await use(await Extension.start(context, page));
+	},
+});
+
+/** Serves the article at `SECURE`, with the strictest policy a page can set for styles and scripts of its own. */
+export async function serveSecurely(page: Page): Promise<void> {
+	const body = await readFile("test/pages/article.html", "utf8");
+	await page.route("https://shop.example/**", (route: Route) =>
+		route.fulfill({
+			body,
+			contentType: "text/html",
+			headers: { "Content-Security-Policy": "default-src 'none'" },
+		}),
+	);
+}
+
+/** Selects some text inside an element, as a person would. */
+export async function selectText(page: Page, selector: string, text: string): Promise<void> {
+	await page.locator(selector).evaluate((element, words) => {
+		const node = element.firstChild;
+		const at = node?.textContent?.indexOf(words) ?? -1;
+		if (!node || at === -1) {
+			throw new Error(`No "${words}" to select`);
+		}
+		getSelection()?.setBaseAndExtent(node, at, node, at + words.length);
+	}, text);
+}
+
+/** Comments on some text, through the interface. */
+export async function commentOnText(page: Page, words: string, comment: string): Promise<void> {
+	await selectText(page, "#offer", words);
+	await page.getByRole("button", { name: /^Comment ⌥C/ }).click();
+	await page.getByRole("textbox", { name: "Comment on the selected text" }).fill(comment);
+	await page.getByRole("button", { name: "Save" }).click();
+	await page
+		.getByRole("textbox", { name: "Comment on the selected text" })
+		.waitFor({ state: "detached" });
+}
+
+/** Draws an area with the mouse, in what's on screen. */
+export async function drawArea(page: Page, area: Area): Promise<void> {
+	await page.getByRole("button", { name: "Comment on an area" }).click();
+	await page.mouse.move(area.x, area.y);
+	await page.mouse.down();
+	await page.mouse.move(area.x + area.width / 2, area.y + area.height / 2);
+	await page.mouse.move(area.x + area.width, area.y + area.height);
+	await page.mouse.up();
+}
+
+export async function commentOnArea(page: Page, area: Area, comment: string): Promise<void> {
+	await drawArea(page, area);
+	await page.getByRole("textbox", { name: "Comment on the area" }).fill(comment);
+	await page.getByRole("button", { name: "Save" }).click();
+	await page.getByRole("textbox", { name: "Comment on the area" }).waitFor({ state: "detached" });
+}
+
+/** The words the interface marks on the page, by the kind of mark. */
+export async function markedText(
+	page: Page,
+): Promise<{ current: Array<string>; marks: Array<string> }> {
+	const [current = [], marks = []] = await page.evaluate(() =>
+		["multica-review-current", "multica-review"].map((name) =>
+			[...(CSS.highlights.get(name) ?? [])].map(
+				(range) =>
+					range.startContainer.textContent?.slice(range.startOffset, range.endOffset) ?? "",
+			),
+		),
+	);
+	return { current, marks };
+}
+
+/** Changes how the background script's answers to one type of request reach the page's script. */
+export async function interceptAnswers(
+	page: Page,
+	type: RequestType,
+	{ delay = 0, failure }: { delay?: number; failure?: string },
+): Promise<void> {
+	await page.evaluate(
+		([requestType, wait, message]) => {
+			const send = toBackground;
+			Object.assign(globalThis, {
+				toBackground: async (request: Partial<Request>) => {
+					if (request.type !== requestType) {
+						return send(request);
+					}
+					if (message !== undefined) {
+						return { code: "test", message, ok: false };
+					}
+					const answer = await send(request);
+					await new Promise((resolve) => {
+						setTimeout(resolve, wait);
+					});
+					return answer;
+				},
+			});
+		},
+		[type, delay, failure] as const,
+	);
+}

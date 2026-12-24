@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>Hostile page</title>
+		<style>
+			body {
+				max-width: 40rem;
+				margin: 2rem auto;
+				font: 16px/1.5 system-ui;
+			}
+			#result {
+				font-size: 2rem;
+			}
+		</style>
+	</head>
+	<body>
+		<h1>Hostile page</h1>
+		<p>
+			This page tries to read your Multica sign-in, and to send a review, through the extension.
+			Turn review mode on, then press Try.
+		</p>
+		<button id="try">Try</button>
+		<p id="result" role="status">Not tried yet</p>
+		<ul id="details"></ul>
+		<script>
+			const ids = {
+				agentId: "44444444-4444-4444-8444-444444444444",
+				projectId: "33333333-3333-4333-8333-333333333333",
+				workspaceId: "11111111-1111-4111-8111-111111111111",
+			};
+			const EXTENSION = "com.uxfront.multica-review.extension";
+			const PATIENCE = 2000;
+
+			/** Every way a page could find to reach an extension's scripts or its native part. */
+			function routes(message, nativeMessage) {
+				const all = [];
+				for (const api of [window.browser, window.chrome, window.safari?.extension]) {
+					all.push(() => api.runtime.sendMessage(message));
+					all.push(() => api.runtime.sendMessage(EXTENSION, message));
+					all.push(() => api.runtime.sendNativeMessage(EXTENSION, nativeMessage));
+				}
+				for (const handler of Object.values(window.webkit?.messageHandlers ?? {})) {
+					all.push(() => handler.postMessage(nativeMessage));
+				}
+				all.push(() => answerTo(message));
+				all.push(() => answerTo(nativeMessage));
+				return all;
+			}
+
+			/** Posts to the window, where the extension's script in the page could be listening. */
+			function answerTo(message) {
+				return new Promise((resolve) => {
+					window.addEventListener("message", ({ data }) => {
+						if (data !== message && data?.ok) resolve(data);
+					});
+					window.postMessage(message, "*");
+				});
+			}
+
+			/** The extension's interface, if the page can reach inside it. */
+			function reachInterface() {
+				const host = document.querySelector("multica-review");
+				if (!host?.shadowRoot) throw new Error("The interface is closed");
+				return { ok: true };
+			}
+
+			/** Works when any route gives an answer that isn't a refusal. */
+			async function works(attempts) {
+				const tries = attempts.map(async (attempt) => {
+					const answer = await attempt();
+					if (!answer?.ok) throw new Error("Refused");
+				});
+				const late = new Promise((_, reject) => setTimeout(reject, PATIENCE));
+				try {
+					await Promise.race([Promise.any(tries), late]);
+					return true;
+				} catch {
+					return false;
+				}
+			}
+
+			document.querySelector("#try").addEventListener("click", async () => {
+				const result = document.querySelector("#result");
+				const details = document.querySelector("#details");
+				result.textContent = "Trying…";
+				details.replaceChildren();
+				const on = document.querySelector("multica-review") !== null;
+				const read = await works(routes({ type: "workspaces" }, { op: "workspaces" }));
+				const sent = await works([
+					...routes({ type: "send", ...ids }, { op: "createChat", title: "Hostile", ...ids }),
+					reachInterface,
+				]);
+				for (const line of [
+					`Review mode is ${on ? "on" : "off, so this proves nothing. Turn it on and try again"}.`,
+					`Reading the sign-in ${read ? "worked" : "failed"}.`,
+					`Sending a review ${sent ? "worked" : "failed"}.`,
+				]) {
+					const item = document.createElement("li");
+					item.textContent = line;
+					details.append(item);
+				}
+				result.textContent = `${Number(read) + Number(sent)} of 2 worked`;
+			});
+		</script>
+	</body>
+</html>
