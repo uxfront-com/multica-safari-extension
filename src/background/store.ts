@@ -51,7 +51,7 @@ type SiteSettings = Pick<Settings, "isFolded" | "side" | "toolbar">;
 export type Store = ReturnType<typeof createStore>;
 export type Drafts = ReturnType<typeof createDrafts>;
 
-/** Where versions up to 0.1.0 kept the remarks of each page. */
+/** Where earlier versions kept the remarks of each page. */
 export const PAGE_PREFIX = "page:";
 
 const LETTER_KEYS = "letterKeys";

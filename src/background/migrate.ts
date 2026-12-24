@@ -10,7 +10,7 @@ import type {
 	StoredSite,
 } from "./store.js";
 
-/** What versions up to 0.1.0 kept for each page. */
+/** What earlier versions kept for each page. */
 interface OldPage {
 	remarks: Array<(TextSubject | AreaSubject) & { id: string; comment: string }>;
 	send:

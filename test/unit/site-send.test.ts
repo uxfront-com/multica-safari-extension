@@ -84,3 +84,17 @@ test("one site sends one review at a time, from whichever page, and another site
 	expect((await first).send.phase).toBe("sent");
 	expect((await reviews.send(other, DESTINATION)).send.phase).toBe("sent");
 });
+
+test("a retry under way keeps both pages locked", async () => {
+	const { ids, multica, reviews } = await review();
+	multica.failures.set("sendMessage", ANSWER_LOST);
+	await reviews.send(PAGE, DESTINATION);
+	multica.failures.clear();
+	const release = multica.hold(({ op }) => op === "sendMessage");
+	const retry = reviews.send(PAGE);
+	await expect.poll(() => multica.requestsFor("sendMessage").length).toBe(2);
+	expect((await reviews.review(OTHER_PAGE)).send).toEqual({ lockedIds: ids, phase: "sending" });
+	await expect(reviews.deleteRemark(OTHER_PAGE, { id: ids[2] ?? "" })).rejects.toThrow();
+	release();
+	expect((await retry).remarks).toEqual([]);
+});
