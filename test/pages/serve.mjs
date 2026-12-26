@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 
 const PORT = 4319;
-const PAGES = new Set(["article.html", "hostile.html"]);
+const PAGES = new Set(["article.html", "hostile.html", "parts.html"]);
 
 async function respond(request, response) {
 	const page = new URL(request.url ?? "/", "http://localhost").pathname.slice(1);

@@ -1,15 +1,20 @@
 import type { Page } from "@playwright/test";
 
-import type { SiteView } from "../../src/shared/messages.js";
+import type { Draft, SiteView } from "../../src/shared/messages.js";
 import { answered, UNREACHABLE } from "../support/fake-multica.js";
 import {
+	LOCAL,
 	commentOnArea,
 	commentOnText,
+	commentToggle,
+	cover,
 	drawArea,
 	expect,
 	interceptAnswers,
-	LOCAL,
+	quoteWithKey,
+	reviewOf,
 	selectText,
+	startCommentMode,
 	test,
 } from "./extension.js";
 import { showsMark } from "./pixels.js";
@@ -33,7 +38,7 @@ test("shows a link to the result, and empties the list", async ({ extension, pag
 	await panel(page).getByRole("button", { name: "Send 1 remark" }).click();
 	await expect(link(page)).toHaveAttribute(
 		"href",
-		"https://app.example/studio/chat?session=chat-1",
+		"https://app.example/studio/chat?session=chat-2",
 	);
 	await expect(page.getByRole("button", { name: "Remarks 0" })).toBeVisible();
 	await expect(page.getByRole("status")).toHaveText("The review was sent");
@@ -75,6 +80,37 @@ test("locks an unconfirmed review, and Retry sends the same one", async ({ exten
 	await expect(panel(page).getByRole("button", { name: "Send 1 remark" })).toBeEnabled();
 	expect(extension.multica.held.size).toBe(1);
 	expect([...extension.multica.held.values()][0]?.content).not.toContain("Which one?");
+});
+
+test("an edit that isn't saved when its remark gets locked comes back as a new one", async ({
+	extension,
+	page,
+}) => {
+	extension.multica.losesAnswer = true;
+	await panel(page).getByRole("button", { name: "Send 1 remark" }).click();
+	await expect(panel(page)).toContainText("Multica didn't answer in time.");
+	// What another tab holds when this one sends the review.
+	const [remark] = (await reviewOf(page)).remarks;
+	if (remark?.kind !== "text") {
+		throw new Error("The review has no text remark");
+	}
+	const { after, before, id, kind, quote } = remark;
+	const draft: Draft = {
+		comment: "Wrong price, twice",
+		remarkId: id,
+		subject: { after, before, kind, quote },
+	};
+	await page.evaluate((kept) => toBackground({ draft: kept, type: "keepDraft" }), draft);
+	await page.reload();
+	const field = page.getByRole("textbox", { name: "Comment on the selected text" });
+	await expect(field).toHaveValue("Wrong price, twice");
+	await expect(page.locator(".composer")).toContainText("so this saves as a new one.");
+	await field.press("Meta+Enter");
+	await expect(field).toHaveCount(0);
+	expect((await reviewOf(page)).remarks).toMatchObject([
+		{ comment: "Wrong price" },
+		{ comment: "Wrong price, twice" },
+	]);
 });
 
 test("Start over warns first, then unlocks the remarks", async ({ extension, page }) => {
@@ -126,7 +162,7 @@ test.describe("when the page moves on without a reload during a send", () => {
 	test("its end leaves the new page's comment and list alone", async ({ extension, page }) => {
 		await commentOnText(page, "Sunday", "On the new page");
 		await selectText(page, "#offer", "until");
-		await page.keyboard.press("Alt+KeyC");
+		await quoteWithKey(page);
 		await page.keyboard.type("Half a comm");
 		release();
 		await expect.poll(() => extension.multica.held.size).toBe(1);
@@ -173,13 +209,13 @@ test.describe("when the page moves on without a reload during a send", () => {
 		await panel(page).focus();
 		await page.keyboard.press("Escape");
 		await selectText(page, "#offer", "until");
-		await page.keyboard.press("Alt+KeyC");
+		await quoteWithKey(page);
 		await page.keyboard.type("Half a comm");
 		extension.multica.failures.set("createChat", UNREACHABLE);
 		release();
 		await expect(notice(page)).toContainText("wasn't sent");
 		await page.evaluate(() => history.pushState({}, "", "/third"));
-		await expect(notice(page)).toContainText("the comment you were writing was closed");
+		await expect(notice(page)).toContainText("The comment you were writing is kept");
 		await expect(notice(page)).toContainText("wasn't sent");
 	});
 
@@ -307,17 +343,23 @@ test("a failed capture stays told during a send, until the next action", async (
 	release();
 	await expect(link(page)).toBeVisible();
 	await expect(notice(page)).toBeVisible();
+	await page.keyboard.press("Escape");
+	await page.keyboard.press("Escape");
 	await commentOnText(page, "Sunday", "Which one?");
 	await expect(notice(page)).toHaveCount(0);
 });
 
-test("a failed capture's notice goes when the next drawing starts", async ({ extension, page }) => {
+test("a failed capture's notice goes when comment mode starts again", async ({
+	extension,
+	page,
+}) => {
 	extension.tabIsActive = false;
 	await drawArea(page, { height: 80, width: 100, x: 100, y: 300 });
 	await expect(notice(page)).toBeVisible();
-	await page.getByRole("button", { name: "Comment on an area" }).click();
-	await page.keyboard.press("Escape");
-	await expect(page.getByRole("button", { name: "Comment on an area" })).toBeFocused();
+	await commentToggle(page).click();
+	await expect(cover(page)).toHaveCount(0);
+	await commentToggle(page).click();
+	await expect(cover(page)).toBeVisible();
 	await expect(notice(page)).toHaveCount(0);
 });
 
@@ -386,15 +428,16 @@ test("says when Multica left a screenshot off", async ({ extension, page }) => {
 	extension.multica.dropsAttachments = true;
 	await commentOnArea(page, { height: 60, width: 90, x: 30, y: 200 }, "Too empty");
 	await panel(page).getByRole("button", { name: "Send 2 remarks" }).click();
-	await expect(panel(page)).toContainText("Multica left 1 screenshot off the message");
+	await expect(panel(page)).toContainText("Multica left 2 screenshots off the message");
 });
 
 test("says so when a comment that isn't saved would be left out", async ({ page }) => {
 	await page.locator("#offer").dblclick({ position: { x: 5, y: 5 } });
-	await page.keyboard.press("Alt+KeyC");
+	await quoteWithKey(page);
 	await page.keyboard.type("Half");
 	await expect(panel(page)).toContainText("You have a comment open.");
 	await page.keyboard.press("Escape");
+	await page.getByRole("button", { name: "Discard" }).click();
 	await expect(panel(page)).not.toContainText("You have a comment open.");
 });
 
@@ -456,4 +499,35 @@ test("a page's script can't ask for a comment as the menu does", async ({ extens
 	await expect(page.getByRole("textbox")).toHaveCount(0);
 	await extension.chooseMenuItem("2 for 1");
 	await expect(page.getByRole("textbox", { name: "Comment on the selected text" })).toBeVisible();
+});
+
+test("a page's script can't work the pins, the cover, Undo or the menu's way in", async ({
+	page,
+}) => {
+	await commentOnText(page, "Sunday", "Which one?");
+	await page.getByRole("button", { name: /^Remark 2: / }).click();
+	await page.getByRole("button", { exact: true, name: "Delete" }).click();
+	await expect(page.getByRole("button", { exact: true, name: "Undo" })).toBeVisible();
+	await startCommentMode(page);
+	// The tests can look inside the interface. A page can't, so this gives it more than it has.
+	await page.locator("multica-review").evaluate((host) => {
+		const parts = host.shadowRoot?.querySelectorAll<HTMLElement>(".pin, .undo button, .cover");
+		for (const target of [host, document, ...(parts ?? [])]) {
+			for (const type of ["pointerdown", "pointerup", "click"]) {
+				target.dispatchEvent(
+					new PointerEvent(type, { bubbles: true, clientX: 90, clientY: 90, composed: true }),
+				);
+			}
+			target.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
+			target.dispatchEvent(
+				new KeyboardEvent("keydown", { bubbles: true, key: "z", metaKey: true }),
+			);
+			target.dispatchEvent(new CustomEvent("commentOnThis", { bubbles: true }));
+		}
+		window.postMessage({ type: "commentOnThis" }, "*");
+	});
+	await page.waitForTimeout(500);
+	await expect(page.getByRole("textbox")).toHaveCount(0);
+	await expect(page.locator("button.pin")).toHaveCount(1);
+	expect((await reviewOf(page)).remarks).toHaveLength(1);
 });

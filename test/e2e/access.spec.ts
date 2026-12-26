@@ -1,10 +1,18 @@
-import { commentOnText, expect, LOCAL, selectText, test } from "./extension.js";
+import {
+	LOCAL,
+	commentOnText,
+	commentToggle,
+	expect,
+	quoteWithKey,
+	selectText,
+	test,
+} from "./extension.js";
 
 test("a whole review works from the keyboard", async ({ extension, page }) => {
 	await page.goto(LOCAL);
 	await extension.clickButton();
 	await selectText(page, "#offer", "2 for 1");
-	await page.keyboard.press("Alt+KeyC");
+	await quoteWithKey(page);
 	await page.keyboard.type("Wrong price");
 	await page.keyboard.press("Meta+Enter");
 	await expect(page.getByRole("button", { name: "Remarks 1" })).toBeFocused();
@@ -31,17 +39,17 @@ test("a whole review works from the keyboard", async ({ extension, page }) => {
 test("the arrow keys go round the toolbar", async ({ extension, page }) => {
 	await page.goto(LOCAL);
 	await extension.clickButton();
-	await page.getByRole("button", { name: "Comment on an area" }).focus();
+	await commentToggle(page).focus();
 	await page.keyboard.press("ArrowLeft");
 	await expect(page.getByRole("button", { name: "Turn off review mode" })).toBeFocused();
 	await page.keyboard.press("ArrowRight");
-	await expect(page.getByRole("button", { name: "Comment on an area" })).toBeFocused();
+	await expect(commentToggle(page)).toBeFocused();
 });
 
 test("shows the focus", async ({ extension, page }) => {
 	await page.goto(LOCAL);
 	await extension.clickButton();
-	const area = page.getByRole("button", { name: "Comment on an area" });
+	const area = commentToggle(page);
 	await area.focus();
 	await page.keyboard.press("ArrowRight");
 	await expect(page.getByRole("button", { name: "Remarks 0" })).toHaveCSS("outline-width", "3px");
@@ -118,12 +126,12 @@ test("a page's own rules and focus trap leave the interface alone", async ({ ext
 		);
 	});
 	await extension.clickButton();
-	const area = page.getByRole("button", { name: "Comment on an area" });
+	const area = commentToggle(page);
 	await expect(area).toBeVisible();
 	await expect(area).toHaveCSS("font-size", "14px");
 	await expect(page.locator("multica-review")).toHaveCSS("opacity", "1");
 	await selectText(page, "#offer", "2 for 1");
-	await page.keyboard.press("Alt+KeyC");
+	await quoteWithKey(page);
 	await expect(page.getByRole("textbox", { name: "Comment on the selected text" })).toBeFocused();
 });
 

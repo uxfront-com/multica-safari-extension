@@ -1,12 +1,13 @@
 import {
+	LOCAL,
+	TEXT_REQUEST,
 	commentOnArea,
 	commentOnText,
 	expect,
-	LOCAL,
 	markedText,
+	quoteWithKey,
 	selectText,
 	test,
-	TEXT_REQUEST,
 } from "./extension.js";
 import { showsMark } from "./pixels.js";
 
@@ -45,10 +46,10 @@ test("scrolls to a remark's mark, and makes it stand out", async ({ page }) => {
 		await items.nth(index).getByRole("button").first().click();
 		expect(await page.evaluate(() => scrollY)).toBeLessThan(200);
 	}
-	await expect(page.locator(".crop.current .number")).toHaveText("2");
+	await expect(page.locator("button.pin.current")).toHaveText("2");
 	await items.nth(0).getByRole("button").first().click();
 	expect((await markedText(page)).current).toEqual(["2 for 1"]);
-	await expect(page.locator(".crop.current")).toHaveCount(0);
+	await expect(page.locator(".area-marks .current")).toHaveCount(0);
 });
 
 test("scrolls to marks far to the side, and deep in a tall paragraph", async ({ page }) => {
@@ -68,7 +69,7 @@ test("scrolls to marks far to the side, and deep in a tall paragraph", async ({ 
 		["#tall", "TallEnd"],
 	] as const) {
 		await selectText(page, selector, words);
-		await page.keyboard.press("Alt+KeyC");
+		await quoteWithKey(page);
 		await page.keyboard.type(words);
 		await page.keyboard.press("Meta+Enter");
 		await expect(page.getByRole("textbox")).toHaveCount(0);
@@ -80,7 +81,7 @@ test("scrolls to marks far to the side, and deep in a tall paragraph", async ({ 
 		await items.nth(index).getByRole("button").first().click();
 	};
 	await select(2);
-	await expect(page.locator(".crop.current")).toBeInViewport({ ratio: 1 });
+	await expect(page.locator(".area-marks .current")).toBeInViewport({ ratio: 1 });
 	for (const index of [3, 4]) {
 		await select(index);
 		const place = await page.evaluate(() => {
@@ -127,7 +128,7 @@ test("a text mark stays painted through a capture, a selection and a redraw near
 });
 
 test("an area's mark stays over its place when the page scrolls", async ({ page }) => {
-	const mark = page.locator(".crop");
+	const mark = page.locator(".area-marks .crop");
 	expect(await mark.boundingBox()).toMatchObject({ height: 60, width: 90, x: 30, y: 200 });
 	await page.evaluate(() => scrollTo(0, 120));
 	await expect.poll(async () => (await mark.boundingBox())?.y).toBe(80);

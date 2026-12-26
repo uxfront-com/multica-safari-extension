@@ -4,14 +4,16 @@ import { button, element } from "./dom.js";
 export type Sheet = "remarks" | "send";
 
 interface Actions {
-	drawArea: () => void;
+	/** Starts comment mode, or leaves it. */
+	comment: () => void;
 	toggle: (sheet: Sheet) => void;
 	turnOff: () => void;
 }
 
-export function createToolbar({ drawArea, toggle, turnOff }: Actions) {
+export function createToolbar({ comment, toggle, turnOff }: Actions) {
 	const count = element("span", { className: "count" });
-	const area = button({}, drawArea, "Comment on an area");
+	const letter = element("span", { ariaHidden: "true", className: "shortcut" }, "C");
+	const start = button({ ariaPressed: "false" }, comment, "Comment", letter);
 	const remarks = button({}, () => toggle("remarks"), "Remarks ", count);
 	const send = button({}, () => toggle("send"), "Send");
 	const close = button(
@@ -19,7 +21,7 @@ export function createToolbar({ drawArea, toggle, turnOff }: Actions) {
 		turnOff,
 		"×",
 	);
-	const buttons = [area, remarks, send, close];
+	const buttons = [start, remarks, send, close];
 	const toolbar = element(
 		"div",
 		{ ariaLabel: "Multica Review", className: "toolbar", role: "toolbar" },
@@ -32,10 +34,10 @@ export function createToolbar({ drawArea, toggle, turnOff }: Actions) {
 			each.tabIndex = each === stop ? 0 : -1;
 		}
 	}
-	setStop(area);
+	setStop(start);
 
 	return {
-		areaButton: area,
+		commentButton: start,
 		element: toolbar,
 		/** Moves the focus for an arrow key, and says whether it did. */
 		key(key: string): boolean {
@@ -50,6 +52,20 @@ export function createToolbar({ drawArea, toggle, turnOff }: Actions) {
 				next.focus();
 			}
 			return true;
+		},
+		/** Shows whether comment mode is on. */
+		setCommenting(isOn: boolean) {
+			start.ariaPressed = String(isOn);
+		},
+		/** Shows the letter that starts comment mode, while letters are shortcuts. */
+		setLetterKeys(isOn: boolean) {
+			letter.hidden = !isOn;
+			start.setAttribute("aria-keyshortcuts", isOn ? "C Alt+C" : "Alt+C");
+			if (isOn) {
+				remarks.setAttribute("aria-keyshortcuts", "R");
+			} else {
+				remarks.removeAttribute("aria-keyshortcuts");
+			}
 		},
 		sheetButton: (sheet: Sheet) => (sheet === "remarks" ? remarks : send),
 		update({ address, remarks: all }: SiteView, open: Sheet | undefined) {

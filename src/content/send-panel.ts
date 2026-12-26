@@ -139,7 +139,11 @@ export function createSendPanel({ announce, ask, changed, endedUnseen, hasUnsave
 		if (view.remarks.length === 0) {
 			return view.send.phase === "sent"
 				? []
-				: [quiet("There's nothing to send yet. Select some text, or comment on an area.")];
+				: [
+						quiet(
+							"There's nothing to send yet. Choose “Comment”, then click anything on the page.",
+						),
+					];
 		}
 		if (loading === "none" || loading === "workspaces") {
 			return [quiet("Loading your workspaces…")];

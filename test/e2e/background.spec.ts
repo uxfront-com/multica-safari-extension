@@ -1,5 +1,5 @@
 import type { SiteView } from "../../src/shared/messages.js";
-import { expect, test, TEXT_REQUEST } from "./extension.js";
+import { TEXT_REQUEST, expect, test } from "./extension.js";
 import { pixelsOf } from "./pixels.js";
 
 const LOCAL = "http://localhost:4319/article.html";

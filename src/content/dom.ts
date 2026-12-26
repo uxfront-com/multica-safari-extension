@@ -1,5 +1,9 @@
 type Child = Node | string;
 
+/** Whether a node is an HTML element, and not a drawing's, a text or a document. */
+export const isElement = (node: Node): node is HTMLElement =>
+	"namespaceURI" in node && node.namespaceURI === "http://www.w3.org/1999/xhtml";
+
 /** Makes an element with its properties and children. */
 export function element<K extends keyof HTMLElementTagNameMap>(
 	tag: K,
