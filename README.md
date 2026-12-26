@@ -32,23 +32,25 @@ Review mode stays on when you reload the page or move to another page of the sam
 
 ## Review a page
 
-1. **Start comment mode.** Click **Comment** in the toolbar, or press C or ⌥C. An outline shows what a click would comment on, and the page itself doesn't react until you leave the mode.
+1. **Start comment mode.** Click **Comment** in the toolbar, or press C or ⌥C. An outline shows what a click would comment on, and the page doesn't react until you leave the mode.
 2. **Comment on anything.** Click a part of the page, like a button or an image. Drag over text to quote it, and drag from anywhere else to mark an area. With Shift held down, a drag always marks an area. Each remark gets a screenshot, without the toolbar and the marks.
 3. **Write your comment.** It opens beside what it's about, and the mode stays on for the next one. Text you haven't saved survives a reload or a move to another page, until you quit Safari. Esc closes the comment, and a second Esc leaves the mode.
-4. **Look over your remarks.** Each one has a numbered pin on the page. Click a pin to change or delete its remark. **Remarks**, or R, lists the ones on this page, with their screenshots. You can't change a remark you've sent. After you delete one, **Undo** or ⌘Z brings it back for 8 seconds.
+4. **Look over your remarks.** Each one has a numbered pin on the page. Click a pin to change or delete its remark, as long as you haven't sent it. After you delete one, you have 8 seconds to bring it back with **Undo** or ⌘Z. **Remarks**, or R, lists the ones on this page, with their screenshots.
 5. **Send them.** Click **Send**, choose a workspace, a project and an agent, then send. One review holds your remarks from every page of the site, and a link opens the agent's chat in Multica.
 
-You can also comment without the mode. Select text, then click **Comment** beside it or press C or ⌥C. Or right-click anything and choose **Comment on this**, which turns review mode on if it's off.
+You can also comment without the mode: select text, then click **Comment** beside it or press C or ⌥C. Or right-click anything and choose **Comment on this**. That turns review mode on if it's off.
 
 The agent also gets each page's address and title, your browser and its version, the size of the window, its pixel ratio, and whether you use light or dark colors.
 
-Everything works from the keyboard too. In comment mode, the arrow keys choose an element: left and right for the ones beside it, down for what it holds and up for what holds it. Return comments on it. To mark an area, press Shift and an arrow key for a box, move it with the arrow keys, size it with Shift and the arrow keys, and press Return. ⌘↩ saves a comment. In the toolbar, the left and right arrow keys move between buttons. If Tab skips buttons, press ⌥Tab, or turn on **Press Tab to highlight each item on a webpage** in Safari's settings, under **Advanced**.
+Everything works from the keyboard too. In comment mode, the arrow keys choose an element: left and right for the ones beside it, down for what it holds and up for what holds it. Return comments on it. To mark an area, press Shift and an arrow key for a box, move it with the arrow keys, size it with Shift and the arrow keys, and press Return.
+
+⌘↩ saves a comment. In the toolbar, the left and right arrow keys move between buttons. If Tab skips buttons, press ⌥Tab, or turn on **Press Tab to highlight each item on a webpage** in Safari's settings, under **Advanced**.
 
 C and R do nothing while you type in a field. If a site uses those letters for its own shortcuts, turn off **Letter shortcuts** at the end of the **Remarks** list. ⌥C keeps working.
 
 Some parts of a page are out of reach for now:
 
-- **What's inside a frame or a web component** can't be quoted or chosen on its own. A click there comments on all of it, and you can mark an area in it.
+- **What's inside a frame or a web component** can't be quoted or chosen piece by piece. A click there comments on all of it, and you can mark an area in it.
 - **A modal dialog** blocks the toolbar while it's open, as it blocks the rest of the page.
 - **An area inside a part that scrolls on its own** keeps its screenshot, but its mark doesn't follow that part.
 

@@ -47,8 +47,8 @@ pnpm format                                                      # rewrites the 
 - **A site has one review and one lock.** Change its record inside `store.exclusive`, since every page of the site shares it. A remark's number is its place in the site's review, on the page and in the message.
 - **What a page says goes in a fence.** `message.ts` fences and labels each text a page chooses, like its title or an element's selector, as page content.
 - **The interface leaves the page as it found it.** It lives in one closed shadow root, marks text with highlights instead of elements, and takes everything away when review mode ends.
-- **No part of the interface is in a screenshot.** `takePicture` in `interface.ts` hides `.layer` and the text marks before it captures. Put every new part inside that layer.
-- **The page gets nothing in comment mode.** `onModeEvent` in `interface.ts` stops each pointer event at the window, so the cover never listens for one.
+- **No part of the interface is in a screenshot.** `takePicture` in `interface.ts` hides `.layer` and the text marks before it captures, so put every new part inside that layer.
+- **The page gets no click in comment mode.** `onModeEvent` in `interface.ts` stops each pointer event at the window before the page's elements hear of it, and hands it to `comment-mode.ts`, so a listener for the pointer on the cover gets nothing.
 - **Only a person can press a button.** Make buttons with `button` in `dom.ts`, which ignores clicks a page's script made.
 - **An answer can come back after the page has changed.** An app can move to another page without a reload. Pass each answer to `changed` in `interface.ts`, which ignores one about a page the person has left.
 - **A notice stays until a person acts.** Tell what went wrong with `fail` in `interface.ts`. Data that arrives on its own never takes a notice away, and two notices about different things show together.
