@@ -114,7 +114,7 @@ The tests can't click Safari's own button, so a person checks these after a chan
 5. Press ⌃⇧R twice on a page. Review mode turns on, then off.
 6. With review mode off, select some text, right-click it and choose **Comment on this**. Review mode turns on, and a comment on that text opens.
 7. Open the panel, move it to the other side and reload. It's still there, and so are the pins.
-8. Send a review with one text, one element and one area remark, and open the link. This starts a real agent run.
+8. In a large window, start comment mode and drag with Shift held down from one corner of the window to the opposite one, so the area takes in the whole window. Add one text and one element remark. Click **Change**, choose a label, then send and open the link. All three screenshots are in the chat, and the message names the label. This starts a real agent run.
 
 ## Contribute
 
