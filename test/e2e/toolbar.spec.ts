@@ -143,3 +143,15 @@ test("a drag of the grip snaps it to the nearest place", async ({ page }) => {
 	await grab(-380);
 	expect(await placeOf(page)).toBe("0");
 });
+
+test("a key on the grip moves it after a drag too", async ({ page }) => {
+	const { height, width, x, y } = await boxOf(page, ".grip");
+	const from = { x: x + width / 2, y: y + height / 2 };
+	await drag(page, from, { x: from.x - 300, y: from.y });
+	expect(await placeOf(page)).toBe("left");
+	await grip(page).focus();
+	await page.keyboard.press("Enter");
+	expect(await placeOf(page)).toBe("0");
+	await page.keyboard.press("Space");
+	expect(await placeOf(page)).toBe("right");
+});

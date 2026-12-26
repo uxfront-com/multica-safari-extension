@@ -1,10 +1,13 @@
 import type { Page } from "@playwright/test";
 
+import { UNREACHABLE } from "../support/fake-multica.js";
 import {
 	LOCAL,
 	PHONE,
 	TEXT_REQUEST,
 	boxOf,
+	changeButton,
+	chooseWorkspace,
 	commentOnArea,
 	commentOnText,
 	drag,
@@ -13,6 +16,7 @@ import {
 	markedText,
 	quoteWithKey,
 	selectText,
+	sendSheet,
 	resize,
 	test,
 } from "./extension.js";
@@ -190,6 +194,117 @@ test("a drag on its header takes it to the side where it's let go", async ({ pag
 	expect((await panel(page).boundingBox())?.x).toBe(0);
 	await grab(900);
 	expect((await panel(page).boundingBox())?.x).toBe(940);
+});
+
+test("a drag on its header changes nothing at a phone's width", async ({ page }) => {
+	await page.getByRole("button", { name: "Remarks 2" }).click();
+	await resize(page, PHONE);
+	const before = await boxOf(page, ".panel");
+	const { height, width, x, y } = await boxOf(page, ".panel h2");
+	await drag(page, { x: x + width - 20, y: y + height / 2 }, { x: x + 20, y: y + height / 2 });
+	expect(await boxOf(page, ".panel")).toEqual(before);
+	await resize(page, { height: 720, width: 1280 });
+	expect((await boxOf(page, ".panel")).x).toBe(940);
+});
+
+/** Adds three remarks down the middle of a long page, where the Send sheet opens. */
+async function commentDownTheMiddle(page: Page) {
+	await page.evaluate(() => {
+		document.body.style.cssText = "position: relative; margin: 0; min-height: 3000px";
+		for (const index of [0, 1, 2]) {
+			const block = document.createElement("div");
+			block.id = `middle-${index}`;
+			block.style.cssText = `position: absolute; top: ${900 + index * 500}px; left: 430px; width: 90px; height: 40px`;
+			block.textContent = "Block";
+			document.body.append(block);
+		}
+	});
+	for (const index of [0, 1, 2]) {
+		await selectText(page, `#middle-${index}`, "Block");
+		await quoteWithKey(page);
+		await page.keyboard.type(`Block ${index}`);
+		await page.keyboard.press("Meta+Enter");
+		await expect(page.getByRole("textbox")).toHaveCount(0);
+	}
+}
+
+/** Steps through all five remarks, and checks that each one's pin shows whole. */
+async function expectPinsInSight(page: Page) {
+	const pin = page.locator("button.pin.current");
+	for (const number of [1, 2, 3, 4, 5]) {
+		await page.keyboard.press("ArrowDown");
+		await expect(pin).toHaveText(String(number));
+		expect(await isUncovered(pin), `pin ${number}`).toBe(true);
+	}
+}
+
+for (const [size, height] of [
+	["over", 720],
+	["beside", 480],
+] as const) {
+	test(`each arrow press leaves the pin uncovered with room ${size} the Send sheet`, async ({
+		page,
+	}) => {
+		await commentDownTheMiddle(page);
+		await chooseWorkspace(page, "Studio");
+		await page.getByRole("button", { name: "Remarks 5" }).click();
+		await resize(page, { height, width: 1280 });
+		await panel(page).focus();
+		await expectPinsInSight(page);
+		await expect(sendSheet(page)).toBeVisible();
+		if (size === "over") {
+			// What the last one is about shows too.
+			const block = await boxOf(page, "#middle-2");
+			expect(block.y).toBeGreaterThan(0);
+			expect(block.y + block.height).toBeLessThan((await boxOf(page, ".sheet")).y);
+		}
+	});
+}
+
+test("each arrow press leaves the pin uncovered after a refused send", async ({
+	extension,
+	page,
+}) => {
+	await commentDownTheMiddle(page);
+	await chooseWorkspace(page, "Studio");
+	await page.keyboard.press("Escape");
+	extension.multica.failures.set("createChat", UNREACHABLE);
+	await page.getByRole("button", { name: "Send 5 to Triager" }).click();
+	await expect(sendSheet(page)).toContainText(UNREACHABLE.message);
+	await page.getByRole("button", { name: "Remarks 5" }).click();
+	await expectPinsInSight(page);
+});
+
+test("a pin under the Send sheet moves out from under it, and back once it closes", async ({
+	page,
+}) => {
+	await resize(page, PHONE);
+	const pins = page.locator("button.pin");
+	await page.evaluate(() => {
+		document.body.style.paddingTop = "500px";
+	});
+	await expect.poll(async () => (await pins.first().boundingBox())?.y).toBeGreaterThan(500);
+	const before = await pins.first().boundingBox();
+	await chooseWorkspace(page, "Studio");
+	for (const pin of await pins.all()) {
+		await expect.poll(() => isUncovered(pin)).toBe(true);
+	}
+	await changeButton(page).click();
+	await expect.poll(() => pins.first().boundingBox()).toEqual(before);
+});
+
+test("a pin stays clear of Undo", async ({ page }) => {
+	await commentDownTheMiddle(page);
+	await page.getByRole("button", { name: "Remarks 5" }).click();
+	await page.evaluate(() => {
+		document.body.style.minHeight = "0";
+		document.body.style.height = "1950px";
+	});
+	await page.getByRole("button", { name: "Delete remark 1" }).click();
+	await expect(rows(page)).toHaveCount(4);
+	await rows(page).nth(3).getByRole("button").first().click();
+	await expect(page.locator(".undo")).toBeVisible();
+	expect(await isUncovered(page.locator("button.pin.current"))).toBe(true);
 });
 
 for (const [size, viewport] of [

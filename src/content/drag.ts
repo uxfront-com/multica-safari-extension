@@ -29,6 +29,10 @@ export function createDrag(
 		if (isMoved && isDropped) {
 			drop(event.clientX, box);
 		}
+		// The click of this press comes first. A key's click comes with no press before it, and has to count.
+		setTimeout(() => {
+			isMoved = false;
+		});
 	}
 
 	handle.addEventListener("pointerdown", (event) => {

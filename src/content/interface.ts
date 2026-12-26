@@ -46,6 +46,8 @@ const CHECK_EVERY = 500;
 const WAITING_CHECKS = 10;
 /** Under this width, the panel is a sheet over the toolbar. */
 const WIDE = 700;
+/** The least height over the Send sheet that a remark's place can scroll to. */
+const ROOM = 100;
 /** A comment goes beside the pin of anything taller than this, since its other end would be far away. */
 const TALL = 160;
 /** Events that would reach the page's own listeners, like one that closes a menu on any click. */
@@ -268,6 +270,8 @@ export function showInterface(request: Ask): Interface {
 		view: () => view,
 	});
 	const tooltip = createTooltip();
+	/** What comes and goes above the toolbar. */
+	const stacked = [notices.element, undo.element, sendPanel.element];
 	const layer = element(
 		"div",
 		{ className: "layer" },
@@ -340,13 +344,9 @@ export function showInterface(request: Ask): Interface {
 		ask("saveSettings", input).catch(fail);
 	}
 
-	/** Where the panel and the toolbar are, and the part of the window they leave free. */
+	/** Everything that covers the page, and the part of the window that the panel and the toolbar leave free. */
 	function covers() {
-		const parts = [panel.element, toolbar.element].flatMap((part) => {
-			const box = part.getBoundingClientRect();
-			return isEmpty(box) ? [] : [box];
-		});
-		return { free: freeBox(), parts };
+		return { free: freeBox(), parts: boxesOf(panel.element, toolbar.element, ...stacked) };
 	}
 
 	function freeBox(): DOMRect {
@@ -360,6 +360,13 @@ export function showInterface(request: Ask): Interface {
 		}
 		const isLeft = layer.dataset["side"] === "left";
 		return new DOMRect(isLeft ? list.width : 0, 0, innerWidth - list.width, top);
+	}
+
+	/** Where a place can scroll to: over what's stacked on the toolbar, or beside it when that leaves no room. */
+	function openBox(): DOMRect {
+		const free = freeBox();
+		const over = Math.min(free.bottom, ...boxesOf(...stacked).map(({ top }) => top)) - free.top;
+		return over < ROOM ? free : new DOMRect(free.x, free.y, free.width, over);
 	}
 
 	function updateToolbar() {
@@ -608,7 +615,7 @@ export function showInterface(request: Ask): Interface {
 		current = remark.id;
 		const place = placeOf(remark);
 		if (place) {
-			bringToMiddle(place, freeBox());
+			bringToMiddle(place, openBox());
 		}
 		showMarks();
 	}
@@ -1164,6 +1171,10 @@ function nextFrame(): Promise<void> {
 		requestAnimationFrame(() => resolve());
 	});
 }
+
+/** Where the parts that show are now. */
+const boxesOf = (...parts: Array<HTMLElement>) =>
+	parts.map((part) => part.getBoundingClientRect()).filter((box) => !isEmpty(box));
 
 const rangeIn = (place: Place | undefined) => (place?.kind === "text" ? place.range : undefined);
 
