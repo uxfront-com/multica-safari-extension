@@ -454,6 +454,8 @@ textarea:focus-visible, select:focus-visible { outline-offset: 0; }
 	filter: drop-shadow(0 0 1px #fff);
 }
 .crop.current { outline-width: 3px; }
+/* It moves with the page, and WebKit leaves the ticks it drew before behind unless the mark has its own layer. */
+.layer > .crop { will-change: transform; }
 .outline { position: absolute; outline: 2px solid #0b6e8f; box-shadow: 0 0 0 4px #fffc; }
 .pin {
 	position: fixed;
