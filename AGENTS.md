@@ -41,7 +41,7 @@ pnpm format                                                      # rewrites the 
 ## Rules
 
 - **The token stays in `MulticaBridge`.** It reads the token for each request, and never stores it, logs it or puts it in a reply. Every Multica call goes there too, since Multica's API can change with any update of the server.
-- **The native part does five operations** (`Operation.swift`), and refuses anything else. `src/background/native.ts` has the same list in TypeScript, so change both together.
+- **The native part does six operations** (`Operation.swift`), and refuses anything else. `src/background/native.ts` has the same list in TypeScript, so change both together.
 - **Only `src/background/reviews.ts` decides how a send ended:** sent, refused or unconfirmed. The native part reports `delivery` as `refused` only when Multica can't have received the request or answered 4xx.
 - **An unconfirmed review never changes.** It's sent again with the same chat, content and submission id, so Multica holds it once.
 - **A site has one review and one lock.** Change its record inside `store.exclusive`, since every page of the site shares it. A remark's number is its place in the site's review, on the page and in the message.

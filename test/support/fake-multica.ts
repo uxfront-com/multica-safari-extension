@@ -5,6 +5,7 @@ import type {
 	Operation,
 	Operations,
 } from "../../src/background/native.js";
+import type { Label } from "../../src/shared/messages.js";
 
 type Post = NativeRequest<"sendMessage">;
 
@@ -38,6 +39,10 @@ export const ANSWER_LOST: NativeFailure = {
 	ok: false,
 };
 
+export const BUG: Label = { color: "#dc2626", id: "label-1", name: "bug" };
+export const AUTOMERGE: Label = { color: "#16a34a", id: "label-2", name: "automerge" };
+export const IDEA: Label = { color: "#2563eb", id: "label-3", name: "idea" };
+
 const NOTHING = () => {};
 
 export function answered(status: number): NativeFailure {
@@ -67,6 +72,11 @@ export class FakeMultica {
 	dropsAttachments = false;
 	/** Lists no projects and no agents. */
 	isEmpty = false;
+	/** The issue labels of each workspace, which a test can change. */
+	readonly labels = new Map([
+		[STUDIO.id, [BUG, AUTOMERGE]],
+		[LAB.id, [IDEA]],
+	]);
 	/** Runs before each request is answered. */
 	beforeAnswer: (request: NativeRequest) => Promise<void> | void = () => {};
 	private created = 0;
@@ -107,6 +117,7 @@ export class FakeMultica {
 				value: { chatId, url: `https://app.example/studio/chat?session=${chatId}` },
 			};
 		},
+		labels: ({ workspaceId }) => ({ ok: true, value: this.labels.get(workspaceId) ?? [] }),
 		sendMessage: (post) => this.accept({ ...post, op: "sendMessage" }),
 		targets: ({ workspaceId }) => {
 			if (this.isEmpty) {

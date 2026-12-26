@@ -1,6 +1,6 @@
 import type { Storage } from "webextension-polyfill";
 
-import type { Draft, Remark, Settings, Target } from "../shared/messages.js";
+import type { Draft, Label, Remark, Settings, Target } from "../shared/messages.js";
 
 /** The part of a `browser.storage` area the extension uses. Safari has `getKeys` from 18.4. */
 export type StorageArea = Pick<Storage.StorageArea, "get" | "remove" | "set"> &
@@ -39,6 +39,8 @@ export interface StoredSite {
 	remarks: Array<StoredRemark>;
 	titles: Record<string, string>;
 	send: StoredSend;
+	/** What's chosen for the next review, from the workspace of the site's choice. Absent when nothing was. */
+	labels?: Array<Label>;
 	/** The pages whose records an earlier version left, and that this record now holds. */
 	movedFrom?: Array<string>;
 }
@@ -117,7 +119,9 @@ export function createStore(area: StorageArea) {
 				}
 				return { ...next, letterKeys: letterKeys ?? present.letterKeys };
 			}),
-		saveSite: (site: string, stored: StoredSite) => area.set({ [siteKey(site)]: stored }),
+		/** With a choice, both are saved in one write, so the labels always belong to its workspace. */
+		saveSite: (site: string, stored: StoredSite, choice?: Choice) =>
+			area.set({ [siteKey(site)]: stored, ...(choice && { [choiceKey(site)]: choice }) }),
 		settings,
 		site: async (site: string): Promise<StoredSite> =>
 			(await readItem(area, siteKey(site), isStoredSite)) ?? {

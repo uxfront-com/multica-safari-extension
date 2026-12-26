@@ -1,4 +1,4 @@
-import type { Option } from "../shared/messages.js";
+import type { Label, Option } from "../shared/messages.js";
 import { describeFailure } from "./failure.js";
 
 /** Each operation the native part does. */
@@ -8,6 +8,8 @@ export interface Operations {
 		input: { workspaceId: string };
 		output: { projects: Array<Option>; agents: Array<Option> };
 	};
+	/** The workspace's issue labels. */
+	labels: { input: { workspaceId: string }; output: Array<Label> };
 	upload: {
 		input: { workspaceId: string; name: string; pngBase64: string };
 		output: { attachmentId: string };

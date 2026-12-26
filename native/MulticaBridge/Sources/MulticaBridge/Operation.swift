@@ -4,6 +4,7 @@ import Foundation
 enum Operation {
     case workspaces
     case targets(workspace: UUID)
+    case labels(workspace: UUID)
     case upload(workspace: UUID, name: String, png: Data)
     case createChat(workspace: UUID, project: UUID, agent: UUID, title: String)
     case sendMessage(workspace: UUID, chat: UUID, submission: UUID, content: String, attachments: [UUID])
@@ -16,6 +17,8 @@ enum Operation {
             self = .workspaces
         case "targets":
             self = try .targets(workspace: fields.id("workspaceId"))
+        case "labels":
+            self = try .labels(workspace: fields.id("workspaceId"))
         case "upload":
             guard let png = try Data(base64Encoded: fields.text("pngBase64")), !png.isEmpty else {
                 throw Fields.invalid("pngBase64")
