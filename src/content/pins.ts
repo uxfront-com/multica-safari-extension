@@ -20,6 +20,12 @@ interface Spot {
 	y: number;
 }
 
+/** Where the interface covers the page, and the part of the window it leaves free. */
+export interface Covers {
+	free: DOMRect;
+	parts: ReadonlyArray<DOMRect>;
+}
+
 export interface NumberedRemark {
 	number: number;
 	remark: Remark;
@@ -31,8 +37,8 @@ export interface NewPin {
 	place: Place;
 }
 
-/** The numbered pins on the page, and where what they're about is now. They stay clear of the toolbar. */
-export function createPins(textMarks: TextMarks, toolbar: Element, open: (id: string) => void) {
+/** The numbered pins on the page, and where what they're about is now. They stay clear of the parts that cover the page. */
+export function createPins(textMarks: TextMarks, covers: () => Covers, open: (id: string) => void) {
 	const box = element("div", {
 		ariaLabel: "Remarks on this page",
 		className: "pins",
@@ -65,21 +71,20 @@ export function createPins(textMarks: TextMarks, toolbar: Element, open: (id: st
 	/** Puts each pin at the corner of its subject, and beside another pin that's there already. */
 	function place() {
 		const taken: Array<Spot> = [];
-		const bar = toolbar.getBoundingClientRect();
-		const isFree = (spot: Spot) =>
-			!isUnder(bar, spot) && taken.every((other) => isApart(spot, other));
+		const { free, parts } = covers();
+		const isCovered = (spot: Spot) => parts.some((part) => isUnder(part, spot));
+		const isFree = (spot: Spot) => !isCovered(spot) && taken.every((other) => isApart(spot, other));
 		const put = (pin: HTMLElement, at: Place | undefined) => {
 			const corner = at && cornerOf(at);
 			pin.hidden = !corner;
 			if (!corner) {
 				return;
 			}
-			// At the end of a page, no scroll would bring it out from under the toolbar.
-			const start = isUnder(bar, corner) ? { x: corner.x, y: bar.top - STEP } : corner;
-			const free = freeSpot(start, isFree);
-			taken.push(free);
-			pin.style.left = `${free.x}px`;
-			pin.style.top = `${free.y}px`;
+			// No scroll brings it out from under the panel, or from under the toolbar at the end of a page.
+			const spot = freeSpot(isCovered(corner) ? besideParts(corner, free) : corner, isFree);
+			taken.push(spot);
+			pin.style.left = `${spot.x}px`;
+			pin.style.top = `${spot.y}px`;
 		};
 		for (const { remark } of shown) {
 			const pin = buttons.get(remark.id);
@@ -124,6 +129,12 @@ export function createPins(textMarks: TextMarks, toolbar: Element, open: (id: st
 		know(id: string, known: Element) {
 			elements.set(id, known);
 		},
+		/** Lights the pins of the remarks that are pointed at or have the focus. */
+		light(ids: ReadonlySet<string>) {
+			for (const [id, pin] of buttons) {
+				pin.classList.toggle("is-lit", ids.has(id));
+			}
+		},
 		place,
 		placeOf,
 		update(
@@ -143,6 +154,7 @@ export function createPins(textMarks: TextMarks, toolbar: Element, open: (id: st
 				let pin = buttons.get(remark.id);
 				if (!pin) {
 					pin = button({ className: "pin" }, () => open(remark.id));
+					pin.dataset["id"] = remark.id;
 					buttons.set(remark.id, pin);
 					// In number order, so that Tab goes through them that way.
 					box.insertBefore(pin, box.children[index] ?? null);
@@ -189,6 +201,12 @@ function cornerOf(place: Place) {
 		y: SPACE + clamp(uncut.top - PIN + REACH - SPACE, innerHeight - PIN - 2 * SPACE),
 	};
 }
+
+/** The nearest spot to a covered one in the free part of the window. */
+const besideParts = ({ x, y }: Spot, { bottom, left, right, top }: DOMRect): Spot => ({
+	x: Math.max(left + SPACE, Math.min(x, right - STEP)),
+	y: Math.max(top + SPACE, Math.min(y, bottom - STEP)),
+});
 
 /**
  * The first free spot: along the row to the right, then to the left, then on the rows below and above. Only a

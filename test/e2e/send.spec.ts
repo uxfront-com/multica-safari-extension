@@ -29,7 +29,7 @@ test.beforeEach(async ({ extension, page }) => {
 	await page.goto(LOCAL);
 	await extension.clickButton();
 	await commentOnText(page, "2 for 1", "Wrong price");
-	await page.getByRole("button", { name: "Send", exact: true }).click();
+	await page.getByRole("button", { exact: true, name: "Change" }).click();
 	await page.getByRole("combobox", { name: "Workspace" }).selectOption("Studio");
 	await expect(page.getByRole("combobox", { name: "Agent" })).toHaveValue("agent-1");
 });
@@ -74,7 +74,7 @@ test("locks an unconfirmed review, and Retry sends the same one", async ({ exten
 	await expect(page.getByRole("button", { name: "Delete remark 1" })).toBeDisabled();
 	await expect(page.getByRole("button", { name: "Edit remark 2" })).toBeEnabled();
 
-	await page.getByRole("button", { name: "Send", exact: true }).click();
+	await page.getByRole("button", { exact: true, name: "Change" }).click();
 	await panel(page).getByRole("button", { name: "Retry" }).click();
 	await expect(link(page)).toBeVisible();
 	await expect(panel(page).getByRole("button", { name: "Send 1 remark" })).toBeEnabled();
@@ -141,7 +141,7 @@ test("locks the remarks while it sends, also after a reload, then shows the end"
 	await page.reload();
 	await page.getByRole("button", { name: "Remarks 1" }).click();
 	await expect(page.getByRole("button", { name: "Edit remark 1" })).toBeDisabled();
-	await page.getByRole("button", { name: "Send", exact: true }).click();
+	await page.getByRole("button", { exact: true, name: "Change" }).click();
 	await expect(panel(page)).toContainText("Sending 1 remark…");
 	release();
 	await expect(link(page)).toBeVisible();
@@ -156,7 +156,7 @@ test.describe("when the page moves on without a reload during a send", () => {
 		await expect(panel(page)).toContainText("Sending 1 remark…");
 		await expect.poll(() => extension.multica.requestsFor("createChat")).toHaveLength(1);
 		await page.evaluate(() => history.pushState({}, "", "/other"));
-		await expect(page.getByRole("button", { name: "Remarks 0" })).toBeVisible();
+		await expect(page.locator("button.pin")).toHaveCount(0);
 	});
 
 	test("its end leaves the new page's comment and list alone", async ({ extension, page }) => {
@@ -245,10 +245,10 @@ test.describe("when the panel is closed during a send", () => {
 	}) => {
 		extension.multica.failures.set("createChat", UNREACHABLE);
 		release();
-		await expect(notice(page)).toHaveText("Your review wasn't sent. Open Send to see why.");
+		await expect(notice(page)).toHaveText("Your review wasn't sent. Open Change to see why.");
 		await page.waitForTimeout(A_CHECK_LATER);
 		await expect(notice(page)).toBeVisible();
-		await page.getByRole("button", { name: "Send", exact: true }).click();
+		await page.getByRole("button", { exact: true, name: "Change" }).click();
 		await expect(panel(page)).toContainText(UNREACHABLE.message);
 		await expect(notice(page)).toHaveCount(0);
 	});
@@ -260,7 +260,7 @@ test.describe("when the panel is closed during a send", () => {
 		extension.multica.losesAnswer = true;
 		release();
 		await expect(notice(page)).toHaveText(
-			"Multica hasn't confirmed your review, so it may have arrived. Open Send to retry it.",
+			"Multica hasn't confirmed your review, so it may have arrived. Open Change to retry it.",
 		);
 	});
 
@@ -289,7 +289,7 @@ test("a send whose answer is lost on its way to the page isn't called unsent", a
 	await panel(page).getByRole("button", { name: "Send 1 remark" }).click();
 	await panel(page).focus();
 	await page.keyboard.press("Escape");
-	await expect(notice(page)).toHaveText("It isn't clear how the review ended. Open Send to see.");
+	await expect(notice(page)).toHaveText("It isn't clear how the review ended. Open Change to see.");
 });
 
 test("a long word stays inside its notice", async ({ page }) => {
@@ -304,16 +304,17 @@ test("sends the remarks of every page of the site, and says that some are elsewh
 	page,
 }) => {
 	await page.goto(`${LOCAL}?page=2`);
-	await expect(page.getByRole("button", { name: "Remarks 0" })).toBeVisible();
+	await expect(page.getByRole("button", { name: "Remarks 1" })).toBeVisible();
 	await commentOnText(page, "Sunday", "On the second page");
-	await page.getByRole("button", { name: "Remarks 1" }).click();
+	await page.getByRole("button", { name: "Remarks 2" }).click();
 	// It has the number that the agent gets.
 	await expect(page.getByRole("button", { name: "Edit remark 2" })).toBeVisible();
 	const number = await page
+		.getByRole("group", { name: "This page" })
 		.locator(".remark")
 		.evaluate((item) => getComputedStyle(item, "::before").content);
 	expect(number).toBe('"2"');
-	await page.getByRole("button", { name: "Send", exact: true }).click();
+	await page.getByRole("button", { exact: true, name: "Change" }).click();
 	await page.getByRole("combobox", { name: "Workspace" }).selectOption("Studio");
 	await expect(panel(page)).toContainText("1 of these remarks is on another page of this site.");
 	await panel(page).getByRole("button", { name: "Send 2 remarks" }).click();
@@ -445,7 +446,6 @@ test("says so when an edit that isn't saved would be left out", async ({ page })
 	await page.getByRole("button", { name: "Remarks 1" }).click();
 	await page.getByRole("button", { name: "Edit remark 1" }).click();
 	await page.keyboard.type(" or not");
-	await page.getByRole("button", { name: "Send", exact: true }).click();
 	await expect(panel(page)).toContainText("You have a comment open.");
 });
 
@@ -501,17 +501,21 @@ test("a page's script can't ask for a comment as the menu does", async ({ extens
 	await expect(page.getByRole("textbox", { name: "Comment on the selected text" })).toBeVisible();
 });
 
-test("a page's script can't work the pins, the cover, Undo or the menu's way in", async ({
+test("a page's script can't work the pins, the cover, Undo, the panel, the labels or the menu's way in", async ({
+	extension,
 	page,
 }) => {
 	await commentOnText(page, "Sunday", "Which one?");
 	await page.getByRole("button", { name: /^Remark 2: / }).click();
 	await page.getByRole("button", { exact: true, name: "Delete" }).click();
 	await expect(page.getByRole("button", { exact: true, name: "Undo" })).toBeVisible();
+	await page.getByRole("button", { name: /^Remarks/ }).click();
 	await startCommentMode(page);
 	// The tests can look inside the interface. A page can't, so this gives it more than it has.
 	await page.locator("multica-review").evaluate((host) => {
-		const parts = host.shadowRoot?.querySelectorAll<HTMLElement>(".pin, .undo button, .cover");
+		const parts = host.shadowRoot?.querySelectorAll<HTMLElement>(
+			".pin, .undo button, .cover, .toolbar button, .panel button, .panel h2, .panel li, .sheet button",
+		);
 		for (const target of [host, document, ...(parts ?? [])]) {
 			for (const type of ["pointerdown", "pointerup", "click"]) {
 				target.dispatchEvent(
@@ -530,4 +534,7 @@ test("a page's script can't work the pins, the cover, Undo or the menu's way in"
 	await expect(page.getByRole("textbox")).toHaveCount(0);
 	await expect(page.locator("button.pin")).toHaveCount(1);
 	expect((await reviewOf(page)).remarks).toHaveLength(1);
+	await expect(cover(page)).toBeVisible();
+	await expect(page.getByRole("region", { name: "Remarks" })).toBeVisible();
+	expect(extension.multica.requestsFor("createChat")).toHaveLength(0);
 });

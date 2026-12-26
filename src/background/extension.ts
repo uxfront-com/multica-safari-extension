@@ -19,7 +19,7 @@ import { movePages } from "./migrate.js";
 import { createCallNative } from "./native.js";
 import { createReviewMode } from "./review-mode.js";
 import { createReviews } from "./reviews.js";
-import { createDrafts, createStore } from "./store.js";
+import { createDrafts, createSelections, createStore } from "./store.js";
 import { createTargets } from "./targets.js";
 
 interface Page {
@@ -36,6 +36,7 @@ type Handlers = {
 export function startBackground(browser: typeof Browser): void {
 	const store = createStore(browser.storage.local);
 	const drafts = createDrafts(browser.storage.session);
+	const selections = createSelections(browser.storage.session);
 	/** Why the remarks of an earlier version couldn't be moved, if they couldn't. The next start tries again. */
 	const moveProblem = movePages(browser.storage.local, store).then(
 		() => undefined,
@@ -102,6 +103,7 @@ export function startBackground(browser: typeof Browser): void {
 		editRemark: ({ address }, input) => reviews.editRemark(address, input),
 		image: (_page, input) => reviews.image(input),
 		keepDraft: ({ address }, { draft }) => drafts.keepDraft(address, draft),
+		keepSelection: ({ tabId }, { id }) => selections.keepSelection(tabId, id),
 		labels: (_page, { workspaceId }) => readLabels(callNative, workspaceId),
 		restoreRemark: ({ address }, input) => reviews.restoreRemark(address, input),
 		retry: ({ address }) => reviews.send(address),
@@ -116,6 +118,7 @@ export function startBackground(browser: typeof Browser): void {
 		sendTarget: ({ address }) => targets.sendTarget(address),
 		settings: async ({ address }) => withShortcut(await store.settings(siteOf(address))),
 		startOver: ({ address }) => reviews.startOver(address),
+		takeSelection: ({ tabId }) => selections.takeSelection(tabId),
 		targets: ({ address }, { workspaceId }) => targets.targets(address, workspaceId),
 		turnOff: async ({ tabId }) => {
 			await reviewMode.turnOff(tabId);

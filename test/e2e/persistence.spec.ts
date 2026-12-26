@@ -29,7 +29,6 @@ test("edits, deletes, and lists what's left after a reload", async ({ extension,
 	await expect(page.getByRole("button", { name: "Remarks 2" })).toBeVisible();
 
 	await page.reload();
-	await page.getByRole("button", { name: "Remarks 2" }).click();
 	const items = page.getByRole("region", { name: "Remarks" }).getByRole("listitem");
 	await expect(items).toHaveCount(2);
 	await expect(items.nth(0)).toContainText("It's 3 for 2 now");
@@ -81,10 +80,12 @@ test("an answer about the page before leaves the new page's list alone", async (
 	await interceptAnswers(page, "deleteRemark", { delay: 1500 });
 	await page.getByRole("button", { name: "Delete remark 1" }).click();
 	await page.evaluate(() => history.pushState({}, "", "/other"));
-	await expect(page.getByRole("button", { name: "Remarks 0" })).toBeVisible();
+	await expect(page.locator("button.pin")).toHaveCount(0);
 	await commentOnText(page, "until", "On the new page");
 	await page.waitForTimeout(1500);
-	await expect(page.locator(".comment")).toHaveText(["On the new page"]);
+	const here = page.getByRole("group", { name: "This page" });
+	await expect(here.locator(".comment")).toHaveText(["On the new page"]);
+	await expect(page.locator(".comment")).toHaveText(["On the new page", "Second"]);
 });
 
 test("a save that ends on the app's next page leaves the comment open there", async ({

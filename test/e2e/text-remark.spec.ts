@@ -225,10 +225,12 @@ test("follows an app that changes its address without a reload", async ({ extens
 	await page.goto(LOCAL);
 	await extension.clickButton();
 	await commentOnText(page, "2 for 1", "Wrong price");
+	const pins = page.locator("button.pin");
+	await expect(pins).toHaveCount(1);
 	await page.evaluate(() => history.pushState({}, "", "/other.html"));
-	await expect(page.getByRole("button", { name: "Remarks 0" })).toBeVisible();
+	await expect(pins).toHaveCount(0);
 	await page.evaluate(() => history.back());
-	await expect(page.getByRole("button", { name: "Remarks 1" })).toBeVisible();
+	await expect(pins).toHaveCount(1);
 });
 
 test("says so when the page moves on under an open comment", async ({ extension, page }) => {

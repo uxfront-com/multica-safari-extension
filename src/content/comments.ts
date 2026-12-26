@@ -6,11 +6,11 @@ import type { Composer } from "./composer.js";
 import { element } from "./dom.js";
 import { nameOf } from "./element.js";
 import { readEnvironment } from "./environment.js";
+import { LOCKED } from "./panel.js";
 import { screenshot } from "./picture.js";
 import { findPlace } from "./pins.js";
 import { bringIntoView } from "./place.js";
 import type { Place } from "./place.js";
-import { LOCKED } from "./sidebar.js";
 
 /** How many checks unsaved text waits for its subject, since an app can draw its page after it loads. */
 const WAITING_CHECKS = 10;
@@ -151,13 +151,15 @@ export function createComments(actions: Actions) {
 			return;
 		}
 		const { comment: written, remarkId, subject } = waiting.draft;
-		const place = findPlace(subject);
-		if (!place && waiting.checks > 0 && !isLast) {
+		const remark = find(remarkId);
+		// The list can edit a remark of another page, whose place isn't here.
+		const isElsewhere = remark !== undefined && remark.address !== view().address;
+		const place = isElsewhere ? undefined : findPlace(subject);
+		if (!place && !isElsewhere && waiting.checks > 0 && !isLast) {
 			waiting.checks -= 1;
 			return;
 		}
 		waiting = undefined;
-		const remark = find(remarkId);
 		if (remark && !isLocked(remark.id)) {
 			if (place) {
 				bringIntoView(place);

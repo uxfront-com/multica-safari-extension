@@ -7,7 +7,7 @@ export type Place =
 	| { kind: "element"; element: Element }
 	| { kind: "text"; range: Range };
 
-/** What a picture shows around an element or a quote. */
+/** What a picture shows around an element or a quote, and what's left free around one that fills the window. */
 const MARGIN = 16;
 /** Layout gives fractions of a pixel, so a smaller difference isn't one. */
 const SLACK = 1;
@@ -92,6 +92,41 @@ export function bringIntoView(place: Place): void {
 		left: leastMove(left, right, innerWidth),
 		top: leastMove(top, bottom, innerHeight),
 	});
+}
+
+/**
+ * Scrolls a place to the middle of the part of the window that's free. One that's too large for it starts near its
+ * top, where its pin is.
+ */
+export function bringToMiddle(place: Place, free: DOMRect): void {
+	const around = place.kind === "area" ? null : elementIn(place);
+	if (around && isFixed(around)) {
+		return;
+	}
+	// The parts of the page that scroll on their own go first.
+	around?.scrollIntoView({ behavior: "instant", block: "center", inline: "nearest" });
+	const { height, left, right, top, width } = boxOf(place);
+	const isInWidth = left >= free.left && right <= free.right;
+	scrollBy({
+		behavior: "instant",
+		left: isInWidth ? 0 : moveToMiddle(left, width, free.left, free.width),
+		top: moveToMiddle(top, height, free.top, free.height),
+	});
+}
+
+function moveToMiddle(start: number, size: number, freeStart: number, freeSize: number): number {
+	const seen = Math.min(size, Math.max(0, freeSize - 2 * MARGIN));
+	return start + seen / 2 - (freeStart + freeSize / 2);
+}
+
+/** Whether no scroll moves an element. */
+function isFixed(element: Element): boolean {
+	for (let at: Element | null = element; at; at = at.parentElement) {
+		if (getComputedStyle(at).position === "fixed") {
+			return true;
+		}
+	}
+	return false;
 }
 
 function leastMove(start: number, end: number, limit: number): number {

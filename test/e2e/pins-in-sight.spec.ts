@@ -2,11 +2,14 @@ import type { Page } from "@playwright/test";
 
 import {
 	PARTS,
+	PHONE,
 	boxOf,
 	commentOnElement,
 	expect,
+	isUncovered,
 	quoteWithKey,
 	selectText,
+	resize,
 	test,
 } from "./extension.js";
 
@@ -66,6 +69,36 @@ test("pins at the end of a page stay clear of the toolbar", async ({ page }) => 
 		await page.keyboard.type(comment);
 		await page.keyboard.press("Meta+Enter");
 		await expect(page.locator(".composer")).toHaveCount(0);
+		await pin(page, index + 1).click({ timeout: 2000 });
+		await expect(editor(page)).toHaveValue(comment);
+		await page.keyboard.press("Escape");
+	}
+});
+
+test("several pins beside the toolbar at a phone's width stay clear of it, and each opens", async ({
+	page,
+}) => {
+	await resize(page, PHONE);
+	await page.evaluate(() => {
+		document.body.style.position = "relative";
+		const note = Object.assign(document.createElement("p"), { id: "note", textContent: "The end" });
+		note.style.cssText = "position: absolute; left: 0; bottom: 0; margin: 0; padding-left: 40%";
+		document.body.append(note);
+		scrollTo(0, document.body.scrollHeight);
+	});
+	const comments = ["One", "Two", "Three", "Four", "Five"];
+	for (const comment of comments) {
+		await selectText(page, "#note", "The end");
+		await quoteWithKey(page);
+		await page.keyboard.type(comment);
+		await page.keyboard.press("Meta+Enter");
+		await expect(page.locator(".composer")).toHaveCount(0);
+	}
+	const toolbar = await boxOf(page, ".toolbar");
+	for (const [index, comment] of comments.entries()) {
+		const box = await boxOf(page, `button.pin >> nth=${index}`);
+		expect(box.y + box.height).toBeLessThanOrEqual(toolbar.y);
+		expect(await isUncovered(pin(page, index + 1)), comment).toBe(true);
 		await pin(page, index + 1).click({ timeout: 2000 });
 		await expect(editor(page)).toHaveValue(comment);
 		await page.keyboard.press("Escape");

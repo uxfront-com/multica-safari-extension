@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 
 import { expect, test as base } from "@playwright/test";
-import type { BrowserContext, Page, Route } from "@playwright/test";
+import type { BrowserContext, Locator, Page, Route } from "@playwright/test";
 
 import type {
 	Area,
@@ -284,6 +284,44 @@ export async function commentOnElement(
 	await page
 		.getByRole("textbox", { name: "Comment on the element" })
 		.waitFor({ state: "detached" });
+}
+
+/** The button that opens the choices of where a review goes. */
+export const changeButton = (page: Page) =>
+	page.getByRole("button", { exact: true, name: "Change" });
+
+/** The sheet that Change opens. */
+export const sendSheet = (page: Page) => page.getByRole("region", { name: "Send" });
+
+/** Chooses where the site's reviews go, and leaves the choices open. */
+export async function chooseWorkspace(page: Page, name: "Lab" | "Studio"): Promise<void> {
+	await changeButton(page).click();
+	await page.getByRole("combobox", { name: "Workspace" }).selectOption(name);
+	await expect(page.getByRole("combobox", { name: "Agent" })).not.toHaveValue("");
+}
+
+export const PHONE = { height: 844, width: 390 };
+
+/** Changes the window's size, and waits until it's drawn: without a window, WebKit keeps the styles of before. */
+export async function resize(page: Page, size: { height: number; width: number }): Promise<void> {
+	await page.setViewportSize(size);
+	await page.screenshot();
+}
+
+/** Whether nothing lies over a part of the interface, and all of it is in the window. */
+export function isUncovered(part: Locator): Promise<boolean> {
+	return part.evaluate((element) => {
+		const { bottom, left, right, top } = element.getBoundingClientRect();
+		const root = document.querySelector("multica-review")?.shadowRoot;
+		const points = [left + 2, (left + right) / 2, right - 2].map((x) => [x, (top + bottom) / 2]);
+		return (
+			root !== null &&
+			root !== undefined &&
+			top >= 0 &&
+			bottom <= innerHeight &&
+			points.every(([x = 0, y = 0]) => element.contains(root.elementFromPoint(x, y)))
+		);
+	});
 }
 
 export async function boxOf(page: Page, selector: string) {
