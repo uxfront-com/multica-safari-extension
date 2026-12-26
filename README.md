@@ -78,7 +78,7 @@ C and R do nothing while you type in a field. If a site uses those letters for i
 
 Some parts of a page are out of reach for now:
 
-- **What's inside a frame or a web component** can't be quoted or chosen piece by piece. A click there comments on all of it, and you can mark an area in it.
+- **What's inside a frame or a web component** can't be quoted or chosen piece by piece. A click there comments on all of it, and you can mark an area in it. A frame in an open menu or another popover gets the click instead, so mark an area that starts beside the frame.
 - **A menu that closes when you click elsewhere** closes when you click **Save** too. Its remark is kept, and its pin is back when you open the menu again. ⌘↩ saves without closing it.
 - **A modal dialog** blocks the toolbar while it's open, as it blocks the rest of the page.
 - **An area inside a part that scrolls on its own** keeps its screenshot, but its mark doesn't follow that part.
