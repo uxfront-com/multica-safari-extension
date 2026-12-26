@@ -13,6 +13,12 @@ export const PIN = 24;
 const REACH = 5;
 /** What's left free between two pins, and between a pin and the window's edge. */
 const SPACE = 4;
+const STEP = PIN + SPACE;
+
+interface Spot {
+	x: number;
+	y: number;
+}
 
 export interface NumberedRemark {
 	number: number;
@@ -25,8 +31,8 @@ export interface NewPin {
 	place: Place;
 }
 
-/** The numbered pins on the page, and where what they're about is now. */
-export function createPins(textMarks: TextMarks, open: (id: string) => void) {
+/** The numbered pins on the page, and where what they're about is now. They stay clear of the toolbar. */
+export function createPins(textMarks: TextMarks, toolbar: Element, open: (id: string) => void) {
 	const box = element("div", {
 		ariaLabel: "Remarks on this page",
 		className: "pins",
@@ -58,14 +64,19 @@ export function createPins(textMarks: TextMarks, open: (id: string) => void) {
 
 	/** Puts each pin at the corner of its subject, and beside another pin that's there already. */
 	function place() {
-		const taken: Array<{ x: number; y: number }> = [];
+		const taken: Array<Spot> = [];
+		const bar = toolbar.getBoundingClientRect();
+		const isFree = (spot: Spot) =>
+			!isUnder(bar, spot) && taken.every((other) => isApart(spot, other));
 		const put = (pin: HTMLElement, at: Place | undefined) => {
 			const corner = at && cornerOf(at);
 			pin.hidden = !corner;
 			if (!corner) {
 				return;
 			}
-			const free = freeSpot(corner, taken);
+			// At the end of a page, no scroll would bring it out from under the toolbar.
+			const start = isUnder(bar, corner) ? { x: corner.x, y: bar.top - STEP } : corner;
+			const free = freeSpot(start, isFree);
 			taken.push(free);
 			pin.style.left = `${free.x}px`;
 			pin.style.top = `${free.y}px`;
@@ -179,16 +190,37 @@ function cornerOf(place: Place) {
 	};
 }
 
-/** The nearest spot to the right that no other pin takes, then the same on the row below. */
-function freeSpot(from: { x: number; y: number }, taken: ReadonlyArray<{ x: number; y: number }>) {
-	const step = PIN + SPACE;
-	const spot = { ...from };
-	while (taken.some(({ x, y }) => Math.abs(x - spot.x) < step && Math.abs(y - spot.y) < step)) {
-		spot.x += step;
-		if (spot.x + step > innerWidth) {
-			spot.x = from.x;
-			spot.y += step;
+/**
+ * The first free spot: along the row to the right, then to the left, then on the rows below and above. Only a
+ * window that's full of pins has none, and then this one goes over another.
+ */
+function freeSpot(from: Spot, isFree: (spot: Spot) => boolean): Spot {
+	const columns = stepsFrom(from.x, innerWidth);
+	for (const y of stepsFrom(from.y, innerHeight)) {
+		for (const x of columns) {
+			if (isFree({ x, y })) {
+				return { x, y };
+			}
 		}
 	}
-	return spot;
+	return from;
+}
+
+const isApart = (one: Spot, other: Spot) =>
+	Math.abs(one.x - other.x) >= STEP || Math.abs(one.y - other.y) >= STEP;
+
+/** Whether a pin would be under a part of the interface, or too close to it. */
+const isUnder = ({ bottom, left, right, top }: DOMRect, { x, y }: Spot) =>
+	x < right + SPACE && x + STEP > left && y < bottom + SPACE && y + STEP > top;
+
+/** A pin's positions along one side of the window that keep it inside: the first one, those after, those before. */
+function stepsFrom(first: number, limit: number): Array<number> {
+	const steps = [first];
+	for (let at = first + STEP; at + STEP <= limit; at += STEP) {
+		steps.push(at);
+	}
+	for (let at = first - STEP; at >= SPACE; at -= STEP) {
+		steps.push(at);
+	}
+	return steps;
 }

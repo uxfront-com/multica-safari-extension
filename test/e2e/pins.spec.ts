@@ -14,6 +14,9 @@ import {
 	test,
 } from "./extension.js";
 
+/** Longer than the interface's half-second check. */
+const A_CHECK_LATER = 700;
+
 const pin = (page: Page, number: number) =>
 	page.getByRole("group", { name: "Remarks on this page" }).getByRole("button", {
 		name: new RegExp(`^Remark ${number}: `),
@@ -147,6 +150,41 @@ test("pins at one place stand beside each other", async ({ page }) => {
 	await commentOnElement(page, "#buy", "Wrong color");
 	const [first, second] = [await pin(page, 1).boundingBox(), await pin(page, 4).boundingBox()];
 	expect((second?.x ?? 0) - (first?.x ?? 0)).toBeGreaterThanOrEqual(24);
+});
+
+for (const [name, change] of [
+	[
+		"another kind of element took its id",
+		(buy: Element) => {
+			buy.replaceWith(
+				Object.assign(document.createElement("a"), { href: "#", id: "buy", textContent: "Buy" }),
+			);
+		},
+	],
+	[
+		"several others look like it",
+		(buy: Element) => {
+			const other = Object.assign(document.createElement("button"), { textContent: "Buy" });
+			buy.replaceWith(other, other.cloneNode(true));
+		},
+	],
+] as const) {
+	test(`a remark's element is gone when ${name}`, async ({ page }) => {
+		await page.locator("#buy").evaluate(change);
+		await page.waitForTimeout(A_CHECK_LATER);
+		await expect(pin(page, 1)).toHaveCount(0);
+		await page.getByRole("button", { name: "Remarks 3" }).click();
+		await expect(page.getByText("This element is no longer on the page.")).toBeVisible();
+	});
+}
+
+test("the box opens to the left of a pin that has no room on its right", async ({ page }) => {
+	// Taller than what a box goes under.
+	await commentOnArea(page, { height: 200, width: 100, x: 1100, y: 200 }, "Too far");
+	await pin(page, 4).click();
+	await expect(editor(page)).toBeFocused();
+	const box = await boxOf(page, ".composer");
+	expect(box.x + box.width).toBeLessThanOrEqual((await pin(page, 4).boundingBox())?.x ?? 0);
 });
 
 test("a remark that's being sent can only be read", async ({ page }) => {

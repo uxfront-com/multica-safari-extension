@@ -5,6 +5,7 @@ import {
 	drag,
 	expect,
 	reviewOf,
+	selectText,
 	startCommentMode,
 	test,
 } from "./extension.js";
@@ -72,6 +73,24 @@ for (const scale of [1, 2]) {
 		}
 	});
 }
+
+test("no picture holds the text the page has selected", async ({ extension, page }) => {
+	await page.goto(PARTS);
+	await extension.clickButton();
+	await selectText(page, "#inner", "Red on red");
+	await startCommentMode(page);
+	const { x, y } = await boxOf(page, "#inner");
+	await page.mouse.click(x + 150, y + 30);
+	await page.getByRole("textbox", { name: "Comment on the element" }).fill("Too red");
+	await page.keyboard.press("Meta+Enter");
+	await expect.poll(async () => (await reviewOf(page)).remarks).toHaveLength(1);
+	const [remark] = (await reviewOf(page)).remarks;
+	const reply = await page.evaluate(
+		(id) => toBackground<string>({ id, type: "image" }),
+		remark?.id,
+	);
+	expect((await pixelsOf(page, reply.ok ? reply.value : "")).colors).toEqual(["255,0,0"]);
+});
 
 test("an element larger than the window gives a picture of the part that shows", async ({
 	extension,

@@ -276,6 +276,25 @@ test.describe("R8", () => {
 		await expect(page.locator(".composer")).toContainText("no longer on the page");
 	});
 
+	test("text that waits for its subject comes back before another comment starts", async ({
+		page,
+	}) => {
+		await selectText(page, "#offer", "Sunday");
+		await page.keyboard.press("Alt+KeyC");
+		const quote = page.getByRole("textbox", { name: "Comment on the selected text" });
+		await expect(quote).toBeFocused();
+		await page.keyboard.type("Which one?");
+		await page.addInitScript(() => {
+			addEventListener("DOMContentLoaded", () => document.querySelector("#offer")?.remove());
+		});
+		await page.reload();
+		await page.waitForTimeout(700);
+		await expect(quote).toHaveCount(0);
+		await commentToggle(page).click();
+		await expect(quote).toHaveValue("Which one?", { timeout: 1000 });
+		await expect(cover(page)).toHaveCount(0);
+	});
+
 	test("closing the list keeps an edit that isn't saved", async ({ page }) => {
 		await commentOnElement(page, "#buy", "Too small");
 		await page.getByRole("button", { name: "Remarks 1" }).click();

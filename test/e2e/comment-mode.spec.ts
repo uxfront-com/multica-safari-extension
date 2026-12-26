@@ -226,3 +226,31 @@ test("an empty comment gives way to the next click, and a double click is one co
 	await expect(page.locator("#press")).toHaveText("Add to cart");
 	expect(page.url()).toBe(PARTS);
 });
+
+test("a click on a drawing comments on all of it, and not on one of its shapes", async ({
+	page,
+}) => {
+	await page.evaluate(() => {
+		document.body.insertAdjacentHTML(
+			"afterbegin",
+			'<svg id="drawing" width="80" height="80"><rect width="80" height="80" /></svg>',
+		);
+	});
+	await startCommentMode(page);
+	const { x, y } = await boxOf(page, "#drawing");
+	await page.mouse.click(x + 40, y + 40);
+	await field(page, "element").fill("Too square");
+	await page.keyboard.press("Meta+Enter");
+	await expect(field(page, "element")).toHaveCount(0);
+	expect((await reviewOf(page)).remarks).toMatchObject([{ selector: "#drawing" }]);
+});
+
+test("a click with Control is a right-click, and comments on nothing", async ({ page }) => {
+	await startCommentMode(page);
+	const { x, y } = await boxOf(page, "#press");
+	await page.keyboard.down("Control");
+	await page.mouse.click(x + 5, y + 5);
+	await page.keyboard.up("Control");
+	await page.waitForTimeout(300);
+	await expect(page.getByRole("textbox", { name: /^Comment on/ })).toHaveCount(0);
+});

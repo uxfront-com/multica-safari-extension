@@ -128,12 +128,6 @@ export function showInterface(request: Ask): Interface {
 
 	const areaMarks = element("div", { className: "area-marks" });
 	const subjectMark = element("div", { className: "crop current", hidden: true });
-	const pins = createPins(textMarks, (id) => {
-		const remark = view.remarks.find((each) => each.id === id);
-		if (remark) {
-			comments.edit(remark);
-		}
-	});
 	const hint = element(
 		"p",
 		{ className: "hint", hidden: true },
@@ -156,6 +150,12 @@ export function showInterface(request: Ask): Interface {
 		turnOff: () => {
 			ask("turnOff", {}).catch(fail);
 		},
+	});
+	const pins = createPins(textMarks, toolbar.element, (id) => {
+		const remark = view.remarks.find((each) => each.id === id);
+		if (remark) {
+			comments.edit(remark);
+		}
 	});
 	const sidebar = createSidebar({
 		ask,
