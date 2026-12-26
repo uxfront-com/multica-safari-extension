@@ -10,10 +10,16 @@ function createEvent() {
 	};
 }
 
-function createArea() {
-	const items = new Map();
+function createArea(first = {}) {
+	const items = new Map(Object.entries(first));
 	return {
-		get: async (key) => (items.has(key) ? { [key]: structuredClone(items.get(key)) } : {}),
+		get: async (wanted) => {
+			const keys = wanted === null ? [...items.keys()] : [wanted].flat();
+			return Object.fromEntries(
+				keys.filter((key) => items.has(key)).map((key) => [key, structuredClone(items.get(key))]),
+			);
+		},
+		getKeys: async () => [...items.keys()],
 		remove: async (keys) => {
 			for (const key of [keys].flat()) {
 				items.delete(key);
@@ -35,21 +41,30 @@ globalThis.installContentBrowser = () => {
 	};
 };
 
-globalThis.installBackgroundBrowser = () => {
+globalThis.installBackgroundBrowser = ({ isFull, stored }) => {
+	const local = createArea(stored);
+	if (isFull) {
+		local.set = () => Promise.reject(new Error("The quota was exceeded"));
+	}
 	const onClicked = createEvent();
+	const onMenuClicked = createEvent();
 	const onMessage = createEvent();
 	const onRemoved = createEvent();
 	const onUpdated = createEvent();
-	globalThis.standIn = { onClicked, onMessage, onRemoved, onUpdated };
+	globalThis.standIn = { onClicked, onMenuClicked, onMessage, onRemoved, onUpdated };
 	globalThis.browser = {
 		action: { onClicked },
+		commands: {
+			getAll: async () => [{ name: "_execute_action", shortcut: "MacCtrl+Shift+R" }],
+		},
+		contextMenus: { create: () => {}, onClicked: onMenuClicked, removeAll: async () => {} },
 		runtime: {
 			id: "extension",
 			onMessage,
 			sendNativeMessage: (_application, message) => globalThis.toNative(message),
 		},
 		scripting: { executeScript: () => globalThis.injectContent() },
-		storage: { local: createArea(), session: createArea() },
+		storage: { local, session: createArea() },
 		tabs: {
 			captureVisibleTab: (windowId) => globalThis.captureWindow(windowId),
 			get: (tabId) => globalThis.getTab(tabId),

@@ -45,6 +45,8 @@ public struct MulticaBridge: Sendable {
                 "projects": projects.map { ["id": $0.id, "name": $0.title] },
                 "agents": agents.map { ["id": $0.id, "name": $0.name] },
             ]
+        case let .labels(workspace):
+            return try await api.issueLabels(in: workspace).map { ["id": $0.id, "name": $0.name, "color": $0.color] }
         case let .upload(workspace, name, png):
             return try await ["attachmentId": api.upload(png, name: name, in: workspace)]
         case let .createChat(workspace, project, agent, title):
