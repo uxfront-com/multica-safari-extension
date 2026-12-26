@@ -84,6 +84,8 @@ test("a press on the page's own modal dialog does nothing in comment mode", asyn
 	const { x, y } = await boxOf(page, "#modal button");
 	await page.mouse.click(x + 5, y + 5);
 	await expect(page.locator("#modal button")).toHaveText("In a dialog");
+	// The dialog blocks the interface, so nobody could write a comment or close it.
+	await expect(page.getByRole("textbox", { name: /^Comment on/ })).toHaveCount(0);
 	await page.keyboard.press("Escape");
 	await expect(cover(page)).toHaveCount(0);
 	await page.mouse.click(x + 5, y + 5);

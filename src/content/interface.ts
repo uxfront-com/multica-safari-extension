@@ -270,9 +270,10 @@ export function showInterface(request: Ask): Interface {
 	const tooltip = createTooltip();
 	/** What comes and goes above the toolbar. */
 	const stacked = [notices.element, undo.element, sendPanel.element];
-	const layer = element(
+	/** What shows over the page's popovers. Comment mode's cover stays under them, or a press on it would close them. */
+	const front = element(
 		"div",
-		{ className: "layer" },
+		{ className: "front", popover: "manual" },
 		areaMarks,
 		subjectMark,
 		pins.element,
@@ -287,10 +288,23 @@ export function showInterface(request: Ask): Interface {
 		commentButton,
 		pictureView.element,
 		tooltip.element,
+	);
+	const layer = element(
+		"div",
+		{ className: "layer" },
+		front,
 		element("div", { className: "shield" }),
 		status,
 	);
 	root.append(layer);
+
+	/** Puts the interface over the popovers that are open. A modal dialog blocks it, so it stays under one. */
+	function comeToFront() {
+		if (!pictureView.isOpen() && !document.querySelector(":modal")) {
+			front.hidePopover();
+			front.showPopover();
+		}
+	}
 
 	function announce(text: string) {
 		status.textContent = text;
@@ -593,7 +607,7 @@ export function showInterface(request: Ask): Interface {
 			return;
 		}
 		open.isInRow = false;
-		layer.append(open.composer.element);
+		front.append(open.composer.element);
 		if (open.remarkId !== undefined) {
 			panel.setEditor(open.remarkId, undefined);
 		}
@@ -624,7 +638,7 @@ export function showInterface(request: Ask): Interface {
 		if (isInRow && remarkId !== undefined) {
 			panel.setEditor(remarkId, composer.element);
 		} else {
-			layer.append(composer.element);
+			front.append(composer.element);
 		}
 		showMarks();
 		sendPanel.update(view);
@@ -733,6 +747,8 @@ export function showInterface(request: Ask): Interface {
 			{ focused: returnTo?.matches(":focus-visible") ? returnTo : undefined, pointer },
 		);
 		layer.prepend(mode.element);
+		front.prepend(...mode.marks);
+		comeToFront();
 		mode.element.focus({ preventScroll: true });
 		modeEnding = new AbortController();
 		const inMode = { capture: true, passive: false, signal: modeEnding.signal };
@@ -755,7 +771,9 @@ export function showInterface(request: Ask): Interface {
 
 	function stopMode() {
 		modeEnding.abort();
-		mode?.element.remove();
+		for (const part of mode ? [mode.element, ...mode.marks] : []) {
+			part.remove();
+		}
 		mode = undefined;
 		toolbar.setCommenting(false);
 		showMarks();
@@ -771,7 +789,10 @@ export function showInterface(request: Ask): Interface {
 		mode !== undefined &&
 		mode.element.contains(root.elementFromPoint(clientX, clientY));
 
-	/** Gives comment mode the pointer, and keeps every press from the page, a modal dialog's own included. */
+	/**
+	 * Gives comment mode the pointer, and keeps every press from the page. A popover is over the cover, so its
+	 * events come from the page. A modal dialog's do too, but a comment on it couldn't be written.
+	 */
 	function onModeEvent(event: MouseEvent) {
 		if (panel.isDragged() || toolbar.isDragged()) {
 			return;
@@ -789,7 +810,7 @@ export function showInterface(request: Ask): Interface {
 		}
 		event.stopImmediatePropagation();
 		event.preventDefault();
-		if (isOurs && !isCapturing && isPointerEvent(event)) {
+		if (!isCapturing && isPointerEvent(event) && (isOurs || !isInModal(event))) {
 			mode.point(event);
 		}
 	}
@@ -1064,6 +1085,15 @@ export function showInterface(request: Ask): Interface {
 			captured,
 		);
 	}
+	addEventListener(
+		"toggle",
+		({ target }) => {
+			if (isAnElement(target) && target.matches(":popover-open")) {
+				comeToFront();
+			}
+		},
+		captured,
+	);
 	document.addEventListener("selectionchange", offerComment, { signal });
 	addEventListener("scroll", followPage, { ...captured, passive: true });
 	addEventListener("resize", followSoon, { signal });
@@ -1129,6 +1159,7 @@ export function showInterface(request: Ask): Interface {
 		if (!host.isConnected) {
 			// The page replaced everything it holds.
 			document.documentElement.append(host);
+			comeToFront();
 		}
 		if (view.send.phase === "sending" && !sendPanel.isSending()) {
 			// The send was started before a reload, or in another tab.
@@ -1143,6 +1174,7 @@ export function showInterface(request: Ask): Interface {
 	}, CHECK_EVERY);
 
 	document.documentElement.append(host);
+	comeToFront();
 	applySettings({ letterKeys, side: "right", toolbar: "center" });
 	ask("settings", {}).then((settings) => applySettings({ ...settings, ...changedSettings }), fail);
 	refresh();
@@ -1178,6 +1210,13 @@ const rangeIn = (place: Place | undefined) => (place?.kind === "text" ? place.ra
 
 const isPointerEvent = (event: MouseEvent): event is PointerEvent =>
 	event.type.startsWith("pointer");
+
+const isAnElement = (target: EventTarget | null): target is Element =>
+	target !== null && "nodeType" in target && target.nodeType === Node.ELEMENT_NODE;
+
+/** Whether an event is on a modal dialog of the page, or in one. */
+const isInModal = (event: Event) =>
+	event.composedPath().some((part) => isAnElement(part) && part.matches(":modal"));
 
 /** What has the focus, also inside components that scripts can look into. */
 function focusedInside(focused: Element | null): Element | null {

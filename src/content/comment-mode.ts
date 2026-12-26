@@ -61,8 +61,6 @@ export function createCommentMode(host: Element, actions: Actions, start: Start)
 	const cover = element(
 		"div",
 		{ ariaLabel: "Comment mode", className: "cover", role: "application", tabIndex: -1 },
-		outline,
-		box,
 		help,
 	);
 	cover.setAttribute("aria-describedby", help.id);
@@ -92,7 +90,7 @@ export function createCommentMode(host: Element, actions: Actions, start: Start)
 	function setTarget(next: Element | undefined) {
 		target = next;
 		const rect = next?.getBoundingClientRect();
-		outline.hidden = !rect || isAway || isBusy() || area !== undefined;
+		outline.hidden = !rect || isEmpty(rect) || isAway || isBusy() || area !== undefined;
 		if (rect) {
 			placeBox(outline, rect);
 		}
@@ -152,7 +150,9 @@ export function createCommentMode(host: Element, actions: Actions, start: Start)
 
 	return {
 		element: cover,
-		/** Takes a pointer event over the cover, or one of a drag that left it. */
+		/** What it draws on the page. The interface shows it over a popover, which the cover is under. */
+		marks: [outline, box],
+		/** Takes a pointer event over the cover or a popover, or one of a drag that left it. */
 		point(event: PointerEvent) {
 			const at = { x: event.clientX, y: event.clientY };
 			pointer = at;

@@ -46,6 +46,20 @@ export const STYLES = `
 }
 
 *, *::before, *::after { box-sizing: border-box; }
+/* Without the look that a browser gives a popover. */
+.front {
+	display: block;
+	position: fixed;
+	inset: 0;
+	width: auto;
+	height: auto;
+	margin: 0;
+	padding: 0;
+	overflow: visible;
+	border: 0;
+	background: none;
+	color: inherit;
+}
 [hidden] { display: none !important; }
 .is-hidden { visibility: hidden; }
 .shield { display: none; position: fixed; inset: 0; visibility: visible; pointer-events: auto; }
@@ -455,7 +469,7 @@ textarea:focus-visible, select:focus-visible { outline-offset: 0; }
 }
 .crop.current { outline-width: 3px; }
 /* It moves with the page, and WebKit leaves the ticks it drew before behind unless the mark has its own layer. */
-.layer > .crop { will-change: transform; }
+.front > .crop { will-change: transform; }
 .outline { position: absolute; outline: 2px solid #0b6e8f; box-shadow: 0 0 0 4px #fffc; }
 .pin {
 	position: fixed;
