@@ -15,12 +15,12 @@ test("the remarks of the version before are listed after the update, and Retry s
 }) => {
 	await page.goto(CART);
 	await extension.clickButton();
-	await page.getByRole("button", { name: "Remarks 2" }).click();
+	await page.getByRole("button", { name: "Remarks 4" }).click();
 	const items = page.getByRole("region", { name: "Remarks" }).getByRole("listitem");
 	await expect(items.nth(0)).toContainText("Wrong price");
 	await expect(items.nth(1)).toContainText("Cut off");
 
-	await page.getByRole("button", { name: "Send", exact: true }).click();
+	await page.getByRole("button", { exact: true, name: "Change" }).click();
 	const panel = page.getByRole("region", { name: "Send" });
 	await expect(
 		panel.getByRole("list", { name: "Locked remarks" }).getByRole("listitem"),

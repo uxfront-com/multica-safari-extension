@@ -18,7 +18,7 @@ test("a whole review works from the keyboard", async ({ extension, page }) => {
 	await expect(page.getByRole("button", { name: "Remarks 1" })).toBeFocused();
 
 	await page.keyboard.press("ArrowRight");
-	await expect(page.getByRole("button", { name: "Send", exact: true })).toBeFocused();
+	await expect(page.getByRole("button", { exact: true, name: "Send 1" })).toBeFocused();
 	await page.keyboard.press("Enter");
 	await expect(page.getByRole("region", { name: "Send" })).toBeFocused();
 	const workspace = page.getByRole("combobox", { name: "Workspace" });
@@ -33,17 +33,20 @@ test("a whole review works from the keyboard", async ({ extension, page }) => {
 	await page.keyboard.press("Enter");
 	await expect(page.getByRole("link", { name: "Open the chat in Multica" })).toBeVisible();
 	await page.keyboard.press("Escape");
-	await expect(page.getByRole("button", { name: "Send", exact: true })).toBeFocused();
+	await expect(page.getByRole("button", { exact: true, name: "Change" })).toBeFocused();
 });
 
 test("the arrow keys go round the toolbar", async ({ extension, page }) => {
 	await page.goto(LOCAL);
 	await extension.clickButton();
+	const grip = page.getByRole("button", { name: "Move the toolbar" });
 	await commentToggle(page).focus();
+	await page.keyboard.press("ArrowLeft");
+	await expect(grip).toBeFocused();
 	await page.keyboard.press("ArrowLeft");
 	await expect(page.getByRole("button", { name: "Turn off review mode" })).toBeFocused();
 	await page.keyboard.press("ArrowRight");
-	await expect(commentToggle(page)).toBeFocused();
+	await expect(grip).toBeFocused();
 });
 
 test("shows the focus", async ({ extension, page }) => {

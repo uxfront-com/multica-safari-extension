@@ -72,6 +72,8 @@ export class FakeMultica {
 	dropsAttachments = false;
 	/** Lists no projects and no agents. */
 	isEmpty = false;
+	/** What Studio's agent is called, which a test can change. */
+	studioAgentName = "Triager";
 	/** The issue labels of each workspace, which a test can change. */
 	readonly labels = new Map([
 		[STUDIO.id, [BUG, AUTOMERGE]],
@@ -124,7 +126,15 @@ export class FakeMultica {
 				return { ok: true, value: { agents: [], projects: [] } };
 			}
 			const { agents, projects } = workspaceId === STUDIO.id ? STUDIO : LAB;
-			return { ok: true, value: { agents, projects } };
+			const [agent] = agents;
+			const isNamedHere = agent !== undefined && workspaceId === STUDIO.id;
+			return {
+				ok: true,
+				value: {
+					agents: isNamedHere ? [{ ...agent, name: this.studioAgentName }] : agents,
+					projects,
+				},
+			};
 		},
 		upload: () => ({ ok: true, value: { attachmentId: this.nextId("image") } }),
 		workspaces: () => ({ ok: true, value: [STUDIO, LAB].map(({ id, name }) => ({ id, name })) }),

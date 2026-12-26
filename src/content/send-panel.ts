@@ -1,7 +1,10 @@
-import type { Option, SendState, SiteView } from "../shared/messages.js";
+import type { SendState, SiteView } from "../shared/messages.js";
 import type { Ask } from "./ask.js";
 import { reasonOf } from "./ask.js";
+import { createChoices } from "./choices.js";
 import { button, element, refill } from "./dom.js";
+import { icon } from "./icons.js";
+import { alert, quiet } from "./paragraphs.js";
 
 interface Actions {
 	ask: Ask;
@@ -12,15 +15,19 @@ interface Actions {
 	endedUnseen: (text: string) => void;
 	/** Whether a comment is open that a send would leave out. */
 	hasUnsaved: () => boolean;
+	/** Where the review goes, or its labels, may have changed. */
+	destinationChanged: () => void;
 }
 
-type Loading = "none" | "workspaces" | "targets" | "done" | { problem: string };
-
 /** Chooses where the site's review goes, sends it, and shows how that went. */
-export function createSendPanel({ announce, ask, changed, endedUnseen, hasUnsaved }: Actions) {
-	const workspace = createChoice("Workspace", () => void loadTargets());
-	const project = createChoice("Project", render);
-	const agent = createChoice("Agent", render);
+export function createSendPanel({
+	announce,
+	ask,
+	changed,
+	destinationChanged,
+	endedUnseen,
+	hasUnsaved,
+}: Actions) {
 	const body = element("div", { className: "body", tabIndex: -1 });
 	const sheet = element(
 		"section",
@@ -28,61 +35,27 @@ export function createSendPanel({ announce, ask, changed, endedUnseen, hasUnsave
 		element("h2", {}, "Send"),
 		body,
 	);
+	const sendButton = button({ className: "primary" }, () => {
+		choices.saveAgain();
+		void send();
+	});
 	let view: SiteView = { address: "", remarks: [], send: { phase: "idle" }, titles: {} };
-	let loading: Loading = "none";
-	/** Counts the loads, so a slow answer can't replace a newer one. */
-	let loads = 0;
 	/** Whether this panel is sending the site's review. */
 	let isSending = false;
 	let isStartingOver = false;
+	/** Whether the review was sent since the panel opened, so the next one's choices can wait. */
+	let hasJustSent = false;
 	/** Why the last request itself failed, which the site's send state doesn't hold. */
 	let problem: string | undefined;
-
-	async function load(
-		first: "workspaces" | "targets",
-		steps: (isCurrent: () => boolean) => Promise<void>,
-	) {
-		loads += 1;
-		const mine = loads;
-		loading = first;
-		render();
-		try {
-			await steps(() => mine === loads);
-			if (mine === loads) {
-				loading = "done";
-			}
-		} catch (error) {
-			if (mine === loads) {
-				loading = { problem: reasonOf(error) };
-			}
-		}
-		if (mine === loads) {
+	const choices = createChoices({
+		ask,
+		// A choice that's saved during a send says nothing about that send.
+		changed: (next) => changed(isSending ? { ...next, send: view.send } : next),
+		render: () => {
 			render();
-		}
-	}
-
-	async function readTargets(isCurrent: () => boolean) {
-		const workspaceId = workspace.value();
-		if (workspaceId === "") {
-			return;
-		}
-		const targets = await ask("targets", { workspaceId });
-		if (isCurrent()) {
-			project.fill(targets.projects, targets.selectedProject);
-			agent.fill(targets.agents, targets.selectedAgent);
-		}
-	}
-
-	const loadTargets = () => load("targets", readTargets);
-
-	const loadWorkspaces = () =>
-		load("workspaces", async (isCurrent) => {
-			const { selected, workspaces } = await ask("workspaces", {});
-			if (isCurrent()) {
-				workspace.fill(workspaces, selected);
-				await readTargets(isCurrent);
-			}
-		});
+			destinationChanged();
+		},
+	});
 
 	/** Runs a send or a retry, and shows how it ended. */
 	async function run(request: () => Promise<SiteView>, lockedIds: Array<string>) {
@@ -103,10 +76,15 @@ export function createSendPanel({ announce, ask, changed, endedUnseen, hasUnsave
 		if (sheet.hidden) {
 			const text = next
 				? UNSEEN_ENDS[next.send.phase]
-				: "It isn't clear how the review ended. Open Send to see.";
+				: "It isn't clear how the review ended. Open Change to see.";
 			if (text !== undefined) {
 				endedUnseen(text);
 			}
+		}
+		if (next?.send.phase !== "sent") {
+			// Its agent or a label may be gone, or another tab may have chosen others.
+			choices.reset();
+			void choices.readTarget();
 		}
 		changed(
 			next ??
@@ -114,18 +92,20 @@ export function createSendPanel({ announce, ask, changed, endedUnseen, hasUnsave
 		);
 	}
 
-	function send() {
-		const target = {
-			agentId: agent.value(),
-			projectId: project.value(),
-			workspaceId: workspace.value(),
-			agentName: agent.name(),
-		};
-		void run(
-			() => ask("send", target),
+	const send = () =>
+		run(
+			async () => {
+				// A choice that's still being saved would be missing from this review, and stay for the next.
+				await choices.settled();
+				const destination = choices.destination();
+				if (!destination) {
+					throw new Error("Choose where the review goes first.");
+				}
+				const { agentName, labels, target } = destination;
+				return ask("send", { ...target, agentName, labelIds: labels.map(({ id }) => id) });
+			},
 			view.remarks.map((remark) => remark.id),
 		);
-	}
 
 	function startOver() {
 		isStartingOver = false;
@@ -136,52 +116,18 @@ export function createSendPanel({ announce, ask, changed, endedUnseen, hasUnsave
 	}
 
 	function form(): Array<HTMLElement> {
-		if (view.remarks.length === 0) {
-			return view.send.phase === "sent"
-				? []
-				: [
-						quiet(
-							"There's nothing to send yet. Choose “Comment”, then click anything on the page.",
-						),
-					];
-		}
-		if (loading === "none" || loading === "workspaces") {
-			return [quiet("Loading your workspaces…")];
-		}
-		if (typeof loading === "object") {
-			// Another workspace may still answer.
-			return [...(workspace.isEmpty() ? [] : [workspace.element]), alert(loading.problem), again()];
-		}
-		if (workspace.isEmpty()) {
-			return [
-				quiet("Your Multica account has no workspaces. Create one in Multica first."),
-				again(),
-			];
-		}
-		const fields = [workspace.element];
-		if (loading === "targets") {
-			return [...fields, quiet("Loading its projects and agents…")];
-		}
-		if (workspace.value() !== "") {
-			const lacking = [
-				...(project.isEmpty() ? ["projects"] : []),
-				...(agent.isEmpty() ? ["agents"] : []),
-			];
-			if (lacking.length > 0) {
-				return [
-					...fields,
-					quiet(
-						`This workspace has no ${lacking.join(" and no ")}. Add one in Multica, or choose another workspace.`,
-					),
-					again(),
-				];
-			}
-			fields.push(project.element, agent.element);
+		const count = view.remarks.length;
+		if (count === 0 && hasJustSent) {
+			return [];
 		}
 		const elsewhere = view.remarks.filter(({ address }) => address !== view.address).length;
-		const isChosen = [workspace, project, agent].every((choice) => choice.value() !== "");
+		sendButton.textContent = `Send ${countOf(count)}`;
+		sendButton.disabled = !choices.isWhole();
 		return [
-			...fields,
+			...(count === 0 && view.send.phase !== "sent"
+				? [quiet("There's nothing to send yet. Choose “Comment”, then click anything on the page.")]
+				: []),
+			...choices.fields(),
 			...(elsewhere > 0
 				? [
 						quiet(
@@ -194,15 +140,9 @@ export function createSendPanel({ announce, ask, changed, endedUnseen, hasUnsave
 			...(hasUnsaved()
 				? [quiet("You have a comment open. Save it first if it should be sent.")]
 				: []),
-			button(
-				{ className: "primary", disabled: !isChosen },
-				send,
-				`Send ${countOf(view.remarks.length)}`,
-			),
+			...(count > 0 && choices.isListed() ? [sendButton] : []),
 		];
 	}
-
-	const again = () => button({}, () => void loadWorkspaces(), "Try again");
 
 	function outcome(state: SendState): Array<HTMLElement> {
 		switch (state.phase) {
@@ -217,7 +157,7 @@ export function createSendPanel({ announce, ask, changed, endedUnseen, hasUnsave
 				return sent(state);
 			case "sending":
 				return [
-					element("p", {}, `Sending ${countOf(state.lockedIds.length)}…`),
+					element("p", { className: "progress" }, `Sending ${countOf(state.lockedIds.length)}…`),
 					quiet("You can keep reviewing. New remarks go in your next review."),
 				];
 			case "unconfirmed":
@@ -266,41 +206,48 @@ export function createSendPanel({ announce, ask, changed, endedUnseen, hasUnsave
 	}
 
 	function render() {
-		const { send: state } = view;
-		const isSettled = state.phase !== "sending" && state.phase !== "unconfirmed";
 		refill(
 			body,
 			...(problem === undefined ? [] : [alert(problem)]),
-			...outcome(state),
-			...(isSettled ? form() : []),
+			...outcome(view.send),
+			...(isSettled() ? form() : []),
 		);
 	}
 
+	const isSettled = () => view.send.phase !== "sending" && view.send.phase !== "unconfirmed";
+
 	/** Loads the lists when the form needs them, so they're as Multica has them now. */
 	function loadIfNeeded() {
-		const { phase } = view.send;
-		if (
-			!sheet.hidden &&
-			loading === "none" &&
-			view.remarks.length > 0 &&
-			phase !== "sending" &&
-			phase !== "unconfirmed"
-		) {
-			void loadWorkspaces();
+		const isFormShown = isSettled() && (view.remarks.length > 0 || !hasJustSent);
+		if (!sheet.hidden && choices.needsLoad() && isFormShown) {
+			void choices.load();
 		}
 	}
 
 	return {
+		/** Whether one click sends the review to where the button says. */
+		canSend: () =>
+			isSettled() &&
+			view.remarks.length > 0 &&
+			choices.destination() !== undefined &&
+			!hasUnsaved(),
+		destination: () => choices.destination(),
 		element: sheet,
 		/** Whether this panel is sending the site's review, so it gets the end without asking for it. */
 		isSending: () => isSending,
 		/** Shows the panel afresh, with the lists read again. */
 		open() {
-			loading = "none";
+			choices.reset();
 			problem = undefined;
 			isStartingOver = false;
+			hasJustSent = false;
 			render();
 			loadIfNeeded();
+			void choices.readTarget();
+		},
+		readTarget: () => void choices.readTarget(),
+		send() {
+			void send();
 		},
 		update(next: SiteView) {
 			const before = view;
@@ -309,7 +256,9 @@ export function createSendPanel({ announce, ask, changed, endedUnseen, hasUnsave
 			if (phase !== before.send.phase) {
 				announce(ANNOUNCEMENTS[phase]);
 				isStartingOver = false;
+				hasJustSent = phase === "sent" && before.send.phase === "sending";
 			}
+			choices.update(next);
 			render();
 			loadIfNeeded();
 		},
@@ -326,19 +275,24 @@ const ANNOUNCEMENTS: Record<SendState["phase"], string> = {
 
 /** What a person who closed the panel needs to know about how a send ended, if anything. */
 const UNSEEN_ENDS: Partial<Record<SendState["phase"], string>> = {
-	refused: "Your review wasn't sent. Open Send to see why.",
+	refused: "Your review wasn't sent. Open Change to see why.",
 	unconfirmed:
-		"Multica hasn't confirmed your review, so it may have arrived. Open Send to retry it.",
+		"Multica hasn't confirmed your review, so it may have arrived. Open Change to retry it.",
 };
 
 function sent({ lostImages, url }: SendState & { phase: "sent" }): Array<HTMLElement> {
 	const link = element(
 		"a",
-		{ href: url, rel: "noopener", target: "_blank" },
+		{ href: url, rel: "noopener", tabIndex: 0, target: "_blank" },
 		"Open the chat in Multica",
 	);
 	return [
-		element("p", { className: "done" }, "Your review was sent. The agent replies in its chat."),
+		element(
+			"p",
+			{ className: "done" },
+			icon("check"),
+			element("span", {}, "Your review was sent. The agent replies in its chat."),
+		),
 		element("p", {}, link),
 		...(lostImages > 0
 			? [
@@ -350,32 +304,6 @@ function sent({ lostImages, url }: SendState & { phase: "sent" }): Array<HTMLEle
 	];
 }
 
-/** A labelled list to choose one option from. */
-function createChoice(label: string, choose: () => void) {
-	const select = element("select");
-	select.addEventListener("change", choose);
-	let options: Array<Option> = [];
-	return {
-		element: element("label", { className: "choice" }, label, select),
-		/** Keeps what was chosen here before, then the site's last choice, then an only option. */
-		fill(next: Array<Option>, selected: string | undefined) {
-			const only = next.length === 1 ? next[0]?.id : undefined;
-			const kept = next.find((option) => option.id === select.value)?.id;
-			options = next;
-			select.replaceChildren(
-				element("option", { disabled: true, value: "" }, "Choose one"),
-				...next.map(({ id, name }) => element("option", { value: id }, name)),
-			);
-			select.value = kept ?? selected ?? only ?? "";
-		},
-		isEmpty: () => options.length === 0,
-		name: () => options.find(({ id }) => id === select.value)?.name ?? "",
-		value: () => select.value,
-	};
-}
-
 const countOf = (remarks: number) => (remarks === 1 ? "1 remark" : `${remarks} remarks`);
-const quiet = (text: string) => element("p", { className: "quiet" }, text);
-const alert = (text: string) => element("p", { className: "problem" }, text);
 const row = (...buttons: Array<HTMLElement>) =>
 	element("div", { className: "actions" }, ...buttons);

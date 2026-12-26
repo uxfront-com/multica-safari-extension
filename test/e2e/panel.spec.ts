@@ -1,15 +1,26 @@
+import type { Page } from "@playwright/test";
+
 import {
 	LOCAL,
+	PHONE,
 	TEXT_REQUEST,
+	boxOf,
 	commentOnArea,
 	commentOnText,
+	drag,
 	expect,
+	isUncovered,
 	markedText,
 	quoteWithKey,
 	selectText,
+	resize,
 	test,
 } from "./extension.js";
 import { showsMark } from "./pixels.js";
+
+const panel = (page: Page) => page.getByRole("region", { name: "Remarks" });
+const rows = (page: Page) => panel(page).getByRole("listitem");
+const otherSide = (page: Page) => page.getByRole("button", { name: "Move to the other side" });
 
 test.beforeEach(async ({ extension, page }) => {
 	await page.goto(LOCAL);
@@ -145,4 +156,138 @@ test("a click in the interface doesn't reach the page's own listeners", async ({
 	});
 	await page.getByRole("button", { name: "Remarks 2" }).click();
 	expect(await page.evaluate("clicks")).toBe(0);
+});
+
+test("docks at the window's full height on each side, and keeps its side after a reload", async ({
+	page,
+}) => {
+	const { height, width } = page.viewportSize() ?? { height: 0, width: 0 };
+	await page.getByRole("button", { name: "Remarks 2" }).click();
+	const right = { height, width: 340, x: width - 340, y: 0 };
+	const left = { ...right, x: 0 };
+	expect(await panel(page).boundingBox()).toEqual(right);
+	await otherSide(page).click();
+	expect(await panel(page).boundingBox()).toEqual(left);
+	// The toolbar stays in what the panel leaves free.
+	expect((await boxOf(page, ".toolbar")).x).toBeGreaterThan(340);
+	await page.reload();
+	await expect(panel(page)).toBeVisible();
+	expect(await panel(page).boundingBox()).toEqual(left);
+	await otherSide(page).click();
+	expect(await panel(page).boundingBox()).toEqual(right);
+});
+
+test("a drag on its header takes it to the side where it's let go", async ({ page }) => {
+	await page.getByRole("button", { name: "Remarks 2" }).click();
+	const heading = panel(page).getByRole("heading", { name: "Remarks" });
+	const grab = async (to: number) => {
+		const { height, x, y } = (await heading.boundingBox()) ?? { height: 0, x: 0, y: 0 };
+		await drag(page, { x: x + 40, y: y + height / 2 }, { x: to, y: 300 });
+	};
+	await grab(1000);
+	expect((await panel(page).boundingBox())?.x).toBe(940);
+	await grab(200);
+	expect((await panel(page).boundingBox())?.x).toBe(0);
+	await grab(900);
+	expect((await panel(page).boundingBox())?.x).toBe(940);
+});
+
+for (const [size, viewport] of [
+	["a desktop", { height: 720, width: 1280 }],
+	["a phone", PHONE],
+] as const) {
+	for (const side of ["right", "left"]) {
+		test(`each arrow press leaves the pin in view and uncovered, on ${size} with the panel on the ${side}`, async ({
+			page,
+		}) => {
+			await page.evaluate(() => {
+				const places = ["top: 700px; left: 8px", "top: 1300px; right: 0", "bottom: 0; left: 45%"];
+				document.body.style.cssText = "position: relative; margin: 0";
+				for (const [index, place] of places.entries()) {
+					const block = document.createElement("div");
+					block.id = `block-${index}`;
+					block.style.cssText = `position: absolute; width: 90px; height: 40px; ${place}`;
+					block.textContent = "Block";
+					document.body.append(block);
+				}
+			});
+			// The last one ends up behind the toolbar, where only a selection reaches it.
+			for (const index of [0, 1, 2]) {
+				await selectText(page, `#block-${index}`, "Block");
+				await quoteWithKey(page);
+				await page.keyboard.type(`Block ${index}`);
+				await page.keyboard.press("Meta+Enter");
+				await expect(page.getByRole("textbox")).toHaveCount(0);
+			}
+			await page.getByRole("button", { name: "Remarks 5" }).click();
+			if (side === "left") {
+				await otherSide(page).click();
+			}
+			await resize(page, viewport);
+			await panel(page).focus();
+			const step = async (key: string, number: number) => {
+				await page.keyboard.press(key);
+				await expect(
+					rows(page)
+						.nth(number - 1)
+						.getByRole("button")
+						.first(),
+				).toBeFocused();
+				const pin = page.locator("button.pin.current");
+				await expect(pin).toHaveText(String(number));
+				expect(await isUncovered(pin), `pin ${number}`).toBe(true);
+				if (number === 3 || number === 4) {
+					// What it's about shows too, above the toolbar and a phone's sheet.
+					const block = await boxOf(page, `#block-${number - 3}`);
+					const below = await boxOf(page, size === "a phone" ? ".panel" : ".toolbar");
+					expect(block.y).toBeGreaterThan(0);
+					expect(block.y + block.height).toBeLessThan(below.y);
+				}
+			};
+			for (const number of [1, 2, 3, 4, 5]) {
+				await step("ArrowDown", number);
+			}
+			for (const number of [4, 3, 2, 1]) {
+				await step("ArrowUp", number);
+			}
+		});
+	}
+}
+
+test("a row of another page opens that page, and selects its remark there once", async ({
+	page,
+}) => {
+	await page.getByRole("button", { name: "Remarks 2" }).click();
+	await page.goto(`${LOCAL}?page=2`);
+	await expect(panel(page)).toContainText("Press C, then click anything on the page.");
+	await rows(page).filter({ hasText: "Too empty" }).getByRole("button").first().click();
+	await expect(page).toHaveURL(LOCAL);
+	await expect(page.locator("button.pin.current")).toHaveText("2");
+	await expect(rows(page).nth(1).getByRole("button").first()).toHaveAttribute(
+		"aria-current",
+		"true",
+	);
+	await page.reload();
+	await expect(page.locator("button.pin")).toHaveCount(2);
+	await page.waitForTimeout(700);
+	await expect(page.locator("button.pin.current")).toHaveCount(0);
+});
+
+test("a row of another page of an app waits until the app has drawn it", async ({ page }) => {
+	await page.getByRole("button", { name: "Remarks 2" }).click();
+	await page.goto(`${LOCAL}?page=2`);
+	await page.addInitScript(() => {
+		addEventListener("DOMContentLoaded", () => {
+			const offer = document.querySelector("#offer");
+			const main = document.querySelector("main");
+			offer?.remove();
+			setTimeout(() => {
+				main?.insertAdjacentHTML("beforeend", '<div style="height:1200px"></div>');
+				main?.append(offer ?? "");
+			}, 1200);
+		});
+	});
+	await rows(page).filter({ hasText: "Wrong price" }).getByRole("button").first().click();
+	await expect(page.locator("button.pin.current")).toHaveText("1");
+	expect(await page.evaluate(() => scrollY)).toBeGreaterThan(400);
 });

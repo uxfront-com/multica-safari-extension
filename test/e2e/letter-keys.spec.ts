@@ -84,10 +84,12 @@ test("R opens and closes the list, and its switch turns the letters off on every
 
 	await page.reload();
 	await expect(commentToggle(page)).toHaveAttribute("aria-keyshortcuts", "Alt+C");
+	// It's still open, as it was before the reload.
+	await expect(list).toBeVisible();
 	await page.keyboard.press("c");
 	await page.keyboard.press("r");
 	await expect(cover(page)).toHaveCount(0);
-	await expect(list).toHaveCount(0);
+	await expect(list).toBeVisible();
 	await page.keyboard.press("Alt+KeyC");
 	await expect(cover(page)).toBeVisible();
 });

@@ -137,11 +137,10 @@ test("a capture that ends on the app's next page opens no comment there", async 
 	await commentOnText(page, "2 for 1", "Wrong price");
 	extension.duringCapture = async () => {
 		await page.evaluate(() => history.pushState({}, "", "/other"));
-		await expect(page.locator(".count")).toHaveText("0");
+		await expect(page.locator("button.pin")).toHaveCount(0);
 	};
 	await drawArea(page, { height: 100, width: 100, x: 50, y: 50 });
-	await expect(page.locator(".count")).toHaveText("0");
-	await expect(page.getByRole("button", { name: "Remarks 0" })).toBeVisible();
+	await expect(page.locator("button.pin")).toHaveCount(0);
 	await page.waitForTimeout(300);
 	await expect(page.getByRole("textbox", FIELD)).toHaveCount(0);
 });

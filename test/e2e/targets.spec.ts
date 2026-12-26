@@ -14,7 +14,7 @@ test("lists the workspaces, then each one's own projects and agents", async ({
 	extension,
 	page,
 }) => {
-	await page.getByRole("button", { name: "Send", exact: true }).click();
+	await page.getByRole("button", { exact: true, name: "Change" }).click();
 	const workspace = page.getByRole("combobox", { name: "Workspace" });
 	await expect(workspace.getByRole("option")).toHaveText(["Choose one", "Studio", "Lab"]);
 	await expect(page.getByRole("combobox", { name: "Project" })).toHaveCount(0);
@@ -41,14 +41,14 @@ test("preselects the site's last choice, and another site has none", async ({
 	extension,
 	page,
 }) => {
-	await page.getByRole("button", { name: "Send", exact: true }).click();
+	await page.getByRole("button", { exact: true, name: "Change" }).click();
 	await page.getByRole("combobox", { name: "Workspace" }).selectOption("Lab");
 	await page.getByRole("button", { name: "Send 1 remark" }).click();
 	await expect(page.getByRole("link", { name: "Open the chat in Multica" })).toBeVisible();
 
 	await page.reload();
 	await commentOnText(page, "Sunday", "Which one?");
-	await page.getByRole("button", { name: "Send", exact: true }).click();
+	await page.getByRole("button", { exact: true, name: "Change" }).click();
 	await expect(page.getByRole("combobox", { name: "Workspace" })).toHaveValue("workspace-2");
 	await expect(page.getByRole("combobox", { name: "Project" })).toHaveValue("project-2");
 	await expect(page.getByRole("combobox", { name: "Agent" })).toHaveValue("agent-2");
@@ -56,7 +56,7 @@ test("preselects the site's last choice, and another site has none", async ({
 	await page.goto(SECURE);
 	await extension.clickButton();
 	await commentOnText(page, "2 for 1", "Wrong price");
-	await page.getByRole("button", { name: "Send", exact: true }).click();
+	await page.getByRole("button", { exact: true, name: "Change" }).click();
 	await expect(page.getByRole("combobox", { name: "Workspace" })).toHaveValue("");
 });
 
@@ -67,7 +67,7 @@ test("says how to sign in, and reads the lists again on request", async ({ exten
 		message: REFUSED,
 		ok: false,
 	});
-	await page.getByRole("button", { name: "Send", exact: true }).click();
+	await page.getByRole("button", { exact: true, name: "Change" }).click();
 	const panel = page.getByRole("region", { name: "Send" });
 	await expect(panel).toContainText(REFUSED);
 	extension.multica.failures.clear();
@@ -77,7 +77,7 @@ test("says how to sign in, and reads the lists again on request", async ({ exten
 
 test("shows that it's loading, and what a workspace lacks", async ({ extension, page }) => {
 	const release = extension.multica.hold(() => true);
-	await page.getByRole("button", { name: "Send", exact: true }).click();
+	await page.getByRole("button", { exact: true, name: "Change" }).click();
 	const panel = page.getByRole("region", { name: "Send" });
 	await expect(panel).toContainText("Loading your workspaces…");
 	await expect.poll(() => extension.multica.requestsFor("workspaces")).toHaveLength(1);
@@ -97,7 +97,7 @@ test("another workspace can be chosen when one's lists are refused, also after a
 	page,
 }) => {
 	const workspace = page.getByRole("combobox", { name: "Workspace" });
-	const openPanel = () => page.getByRole("button", { name: "Send", exact: true }).click();
+	const openPanel = () => page.getByRole("button", { exact: true, name: "Change" }).click();
 	await openPanel();
 	await workspace.selectOption("Lab");
 	await page.getByRole("button", { name: "Send 1 remark" }).click();
@@ -118,7 +118,7 @@ test("another workspace can be chosen when one's lists are refused, also after a
 });
 
 test("a slow answer for one workspace never fills in for another", async ({ extension, page }) => {
-	await page.getByRole("button", { name: "Send", exact: true }).click();
+	await page.getByRole("button", { exact: true, name: "Change" }).click();
 	const release = extension.multica.hold(
 		(request) => "workspaceId" in request && request.workspaceId === "workspace-1",
 	);

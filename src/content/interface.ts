@@ -1,7 +1,14 @@
-import type { Area, Remark, Requests, RequestType, SiteView } from "../shared/messages.js";
+import type {
+	Area,
+	Remark,
+	Requests,
+	RequestType,
+	Settings,
+	SiteView,
+} from "../shared/messages.js";
 import { reasonOf } from "./ask.js";
 import type { Ask } from "./ask.js";
-import { placeAside, placeUnder, TOOLBAR_ROOM } from "./beside.js";
+import { placeAside, placeUnder } from "./beside.js";
 import { createCommentMode, pageElementAt, placeBox } from "./comment-mode.js";
 import type { CommentMode } from "./comment-mode.js";
 import { createComments } from "./comments.js";
@@ -10,23 +17,35 @@ import { button, element } from "./dom.js";
 import { describeElement } from "./element.js";
 import { takesText } from "./letter-keys.js";
 import { createNotices } from "./notices.js";
+import { createPanel } from "./panel.js";
 import { createPictureView } from "./picture.js";
 import { createPins, findPlace } from "./pins.js";
-import { boxOf, bringIntoView, endOf, isEmpty, isGone, pictureArea } from "./place.js";
+import {
+	boxOf,
+	bringIntoView,
+	bringToMiddle,
+	endOf,
+	isEmpty,
+	isGone,
+	pictureArea,
+} from "./place.js";
 import type { Place } from "./place.js";
 import { quoteOf } from "./quote.js";
 import { clickedBefore, focusedElement, noteRightClick, selectedText } from "./right-click.js";
 import type { Clicked } from "./right-click.js";
 import { createSendPanel } from "./send-panel.js";
-import { createSidebar } from "./sidebar.js";
 import { STYLES } from "./styles.js";
 import { createTextMarks } from "./text-marks.js";
 import { createToolbar } from "./toolbar.js";
-import type { Sheet } from "./toolbar.js";
+import { createTooltip } from "./tooltip.js";
 import { createUndo } from "./undo.js";
 
 /** How often the page is checked for a new address or changed text. No event tells of every such change. */
 const CHECK_EVERY = 500;
+/** A remark that another page asked for waits this many checks, since an app can draw its page after it loads. */
+const WAITING_CHECKS = 10;
+/** Under this width, the panel is a sheet over the toolbar. */
+const WIDE = 700;
 /** A comment goes beside the pin of anything taller than this, since its other end would be far away. */
 const TALL = 160;
 /** Events that would reach the page's own listeners, like one that closes a menu on any click. */
@@ -105,7 +124,12 @@ export function showInterface(request: Ask): Interface {
 	const { signal } = ending;
 	const textMarks = createTextMarks();
 	let view: SiteView = { address: "", remarks: [], send: { phase: "idle" }, titles: {} };
-	let openSheet: Sheet | undefined;
+	let isPanelOpen = false;
+	let isChoosing = false;
+	/** What the person changed here, which an answer about the settings from before can't undo. */
+	const changedSettings: Partial<Settings> = {};
+	/** The remark that this page was opened for, until its place is on it. */
+	let arriving: { checks: number; id: string } | undefined;
 	let mode: CommentMode | undefined;
 	/** Ends what listens to the page only in comment mode. */
 	let modeEnding = new AbortController();
@@ -121,8 +145,14 @@ export function showInterface(request: Ask): Interface {
 	let contentChanged = false;
 	let pageChanged = false;
 	let pointerIsDown = false;
+	/** Where the pointer moved to last, on the page or on the interface. */
+	let movedTo = { x: -1, y: -1 };
+	/** The part of the interface that the pointer is on. */
+	let pointed: Element | undefined;
 	let isPlacing = false;
 	let isCapturing = false;
+	/** Whether the last key was one that moves the focus. */
+	let movesFocus = false;
 	/** What was typed before the comment opened. */
 	let typedAhead = "";
 
@@ -146,36 +176,66 @@ export function showInterface(request: Ask): Interface {
 	commentButton.setAttribute("aria-keyshortcuts", "Alt+C");
 	const toolbar = createToolbar({
 		comment: toggleMode,
-		toggle: toggleSheet,
+		freeBox,
+		move: (place) => {
+			saveSettings({ toolbar: place });
+			announce(`The toolbar is ${place === "center" ? "in the center" : `on the ${place}`}`);
+		},
+		send: () => {
+			if (sendPanel.canSend()) {
+				sendPanel.send();
+				// The panel shows how it goes, and the focus stays on the button.
+				setChoosing(true);
+			} else {
+				openChoices();
+			}
+		},
+		showChoices: openChoices,
+		toggleChoices: () => {
+			if (isChoosing) {
+				closeChoices();
+			} else {
+				openChoices();
+			}
+		},
+		toggleRemarks: togglePanel,
 		turnOff: () => {
 			ask("turnOff", {}).catch(fail);
 		},
 	});
-	const pins = createPins(textMarks, toolbar.element, (id) => {
+	const onThisPage = (remark: Remark) => remark.address === view.address;
+	/** Where a remark is about on this page. Another page's remark has no place here. */
+	const placeOf = (remark: Remark) => (onThisPage(remark) ? pins.placeOf(remark) : undefined);
+	const pins = createPins(textMarks, covers, (id) => {
 		const remark = view.remarks.find((each) => each.id === id);
 		if (remark) {
 			comments.edit(remark);
 		}
 	});
-	const sidebar = createSidebar({
+	const panel = createPanel({
 		ask,
+		collapse: closePanel,
 		edit: (remark) => comments.edit(remark, { isInRow: true }),
 		failed: fail,
-		isOnPage: (remark) => pins.placeOf(remark) !== undefined,
+		hasSides: isWide,
+		isOnPage: (remark) => placeOf(remark) !== undefined,
+		open: openRemark,
 		openPicture: ({ id }) => pictureView.open(() => ask("image", { id }), fail),
+		reach: (remark) => select(remark),
 		remove: ({ id }) => {
 			comments.remove(id).catch(fail);
 		},
-		select,
-		setLetterKeys: (isOn) => {
-			setLetterKeys(isOn);
-			ask("saveSettings", { letterKeys: isOn }).catch(fail);
+		setLetterKeys: (isOn) => saveSettings({ letterKeys: isOn }),
+		setSide: (side) => {
+			saveSettings({ side });
+			announce(`The remarks are on the ${side}`);
 		},
 	});
 	const sendPanel = createSendPanel({
 		announce,
 		ask,
 		changed,
+		destinationChanged: updateToolbar,
 		endedUnseen: (text) => notices.show(ENDED_SEND, text),
 		hasUnsaved: () => comments.hasUnsaved(),
 	});
@@ -193,7 +253,7 @@ export function showInterface(request: Ask): Interface {
 				pins.know(id, place.element);
 			}
 		},
-		placeOf: (remark) => pins.placeOf(remark),
+		placeOf,
 		show: showComment,
 		takePicture,
 		typed: () => {
@@ -207,19 +267,24 @@ export function showInterface(request: Ask): Interface {
 		},
 		view: () => view,
 	});
-	const sheets = { remarks: sidebar.element, send: sendPanel.element };
+	const tooltip = createTooltip();
 	const layer = element(
 		"div",
 		{ className: "layer" },
 		areaMarks,
 		subjectMark,
 		pins.element,
-		sidebar.element,
-		sendPanel.element,
-		element("div", { className: "messages" }, notices.element, undo.element, hint),
-		toolbar.element,
+		element(
+			"div",
+			{ className: "dock" },
+			element("div", { className: "messages" }, notices.element, undo.element, hint),
+			panel.element,
+			sendPanel.element,
+			element("div", { className: "bar" }, toolbar.element),
+		),
 		commentButton,
 		pictureView.element,
+		tooltip.element,
 		element("div", { className: "shield" }),
 		status,
 	);
@@ -240,12 +305,66 @@ export function showInterface(request: Ask): Interface {
 		notices.show(PROBLEM, reasonOf(error));
 	}
 
-	const onThisPage = (remark: Remark) => remark.address === view.address;
+	function applySettings({
+		isFolded,
+		letterKeys: areLetters,
+		shortcut,
+		side,
+		toolbar: place,
+	}: Partial<Settings>) {
+		if (areLetters !== undefined) {
+			letterKeys = areLetters;
+			toolbar.setLetterKeys(areLetters);
+			panel.setLetterKeys(areLetters);
+		}
+		if (side !== undefined) {
+			layer.dataset["side"] = side;
+			panel.setSide(side);
+		}
+		if (place !== undefined) {
+			layer.dataset["toolbar"] = place;
+			toolbar.setPlace(place);
+		}
+		if (shortcut !== undefined) {
+			toolbar.setShortcut(shortcut);
+		}
+		if (isFolded !== undefined) {
+			setPanel(!isFolded);
+		}
+		followPage();
+	}
 
-	function setLetterKeys(isOn: boolean) {
-		letterKeys = isOn;
-		toolbar.setLetterKeys(isOn);
-		sidebar.setLetterKeys(isOn);
+	function saveSettings(input: Partial<Omit<Settings, "shortcut">>) {
+		Object.assign(changedSettings, input);
+		applySettings(input);
+		ask("saveSettings", input).catch(fail);
+	}
+
+	/** Where the panel and the toolbar are, and the part of the window they leave free. */
+	function covers() {
+		const parts = [panel.element, toolbar.element].flatMap((part) => {
+			const box = part.getBoundingClientRect();
+			return isEmpty(box) ? [] : [box];
+		});
+		return { free: freeBox(), parts };
+	}
+
+	function freeBox(): DOMRect {
+		const list = panel.element.getBoundingClientRect();
+		const { top } = toolbar.element.getBoundingClientRect();
+		if (isEmpty(list)) {
+			return new DOMRect(0, 0, innerWidth, top);
+		}
+		if (!isWide()) {
+			return new DOMRect(0, 0, innerWidth, Math.min(list.top, top));
+		}
+		const isLeft = layer.dataset["side"] === "left";
+		return new DOMRect(isLeft ? list.width : 0, 0, innerWidth - list.width, top);
+	}
+
+	function updateToolbar() {
+		const destination = sendPanel.destination();
+		toolbar.update({ destination, isChoosing, isPanelOpen, view });
 	}
 
 	function setView(next: SiteView) {
@@ -256,20 +375,43 @@ export function showInterface(request: Ask): Interface {
 			keptText = comments.leavePage();
 			current = undefined;
 			rightClicked = undefined;
+			arriving = undefined;
 			notices.clear(PROBLEM);
 		}
 		view = next;
 		comments.leaveLostRemark();
 		textMarks.update(view.remarks.filter(onThisPage));
 		showMarks();
-		toolbar.update(view, openSheet);
-		sidebar.update(view);
+		panel.update(view);
 		sendPanel.update(view);
+		updateToolbar();
 		if (keptText) {
 			fail("The page changed. The comment you were writing is kept, and opens again on its page.");
 		}
 		if (isNewPage) {
 			comments.readDraft().catch(fail);
+			sendPanel.readTarget();
+			ask("takeSelection", {}).then((id) => {
+				if (id !== null && view.address === next.address) {
+					arriving = { checks: WAITING_CHECKS, id };
+					arrive();
+				}
+			}, fail);
+		}
+	}
+
+	/** Shows the remark that this page was opened for, once its place is on the page. */
+	function arrive() {
+		const remark = view.remarks.find(({ id }) => id === arriving?.id);
+		if (!arriving || !remark || !onThisPage(remark) || comments.open()) {
+			arriving = undefined;
+			return;
+		}
+		if (placeOf(remark) || arriving.checks === 0) {
+			arriving = undefined;
+			select(remark);
+		} else {
+			arriving.checks -= 1;
 		}
 	}
 
@@ -302,6 +444,7 @@ export function showInterface(request: Ask): Interface {
 		const comment = comments.open();
 		const lit = comment?.remarkId ?? current;
 		const isNew = comment !== undefined && comment.remarkId === undefined;
+		panel.setCurrent(isNew ? undefined : lit);
 		pins.update(here, {
 			current: isNew ? undefined : lit,
 			next:
@@ -327,7 +470,7 @@ export function showInterface(request: Ask): Interface {
 			return comment.place;
 		}
 		const remark = view.remarks.find(({ id }) => id === current);
-		return remark && pins.placeOf(remark);
+		return remark && placeOf(remark);
 	}
 
 	/** Puts every part that belongs to a place on the page where that place is now. */
@@ -345,20 +488,22 @@ export function showInterface(request: Ask): Interface {
 			placeComment(comment);
 		}
 		if (!commentButton.hidden && selected) {
-			placeUnder(commentButton, endOf(selected));
+			placeUnder(commentButton, endOf(selected), freeBox());
 		}
 		mode?.follow();
+		tooltip.follow();
 	}
 
 	function placeComment({ composer, place, remarkId }: OpenComment) {
 		const box = place && boxOf(place);
 		const pin = pins.boxOf(remarkId);
+		const free = freeBox();
 		if (box && !isEmpty(box) && box.height <= TALL) {
-			placeUnder(composer.element, box);
+			placeUnder(composer.element, box, free);
 		} else if (pin) {
-			placeAside(composer.element, pin);
+			placeAside(composer.element, pin, free);
 		} else {
-			placeUnder(composer.element, new DOMRect(innerWidth / 2, innerHeight, 0, 0));
+			placeUnder(composer.element, new DOMRect(free.x + free.width / 2, free.bottom, 0, 0), free);
 		}
 	}
 
@@ -375,42 +520,65 @@ export function showInterface(request: Ask): Interface {
 		}
 	}
 
-	function toggleSheet(sheet: Sheet) {
-		if (openSheet === sheet) {
-			closeSheet();
-		} else {
-			showSheet(sheet);
-		}
-	}
-
-	function showSheet(sheet: Sheet) {
-		closeSheet();
-		openSheet = sheet;
-		sheets[sheet].hidden = false;
-		if (sheet === "send") {
-			notices.clear(ENDED_SEND);
-			sendPanel.open();
-		}
-		sidebar.update(view);
-		toolbar.update(view, openSheet);
-		sheets[sheet].focus();
-	}
-
-	function closeSheet() {
-		if (!openSheet) {
+	function togglePanel() {
+		// A narrow window has room for one of the two, so the choices go first.
+		if (isPanelOpen && (isWide() || !isChoosing)) {
+			closePanel();
 			return;
 		}
-		const opener = toolbar.sheetButton(openSheet);
+		if (!isWide()) {
+			setChoosing(false);
+		}
+		saveSettings({ isFolded: false });
+		sendPanel.readTarget();
+		panel.element.focus();
+	}
+
+	/** Folds the panel into its button in the toolbar. A page that has the focus keeps it. */
+	function closePanel() {
+		const hadFocus = root.activeElement !== null;
 		const comment = comments.open();
 		if (comment?.isInRow) {
 			leaveRow(comment);
 		}
-		sheets[openSheet].hidden = true;
-		openSheet = undefined;
 		current = undefined;
+		saveSettings({ isFolded: true });
 		showMarks();
-		toolbar.update(view, openSheet);
-		opener.focus();
+		if (hadFocus) {
+			toolbar.remarksButton.focus();
+		}
+	}
+
+	function setPanel(isOpen: boolean) {
+		isPanelOpen = isOpen;
+		panel.element.hidden = !isOpen;
+		layer.classList.toggle("has-panel", isOpen);
+		panel.update(view);
+		updateToolbar();
+	}
+
+	function openChoices() {
+		if (!isChoosing) {
+			setChoosing(true);
+			sendPanel.open();
+		}
+		sendPanel.element.focus();
+	}
+
+	function closeChoices() {
+		setChoosing(false);
+		toolbar.changeButton.focus();
+	}
+
+	function setChoosing(isOpen: boolean) {
+		isChoosing = isOpen;
+		sendPanel.element.hidden = !isOpen;
+		layer.classList.toggle("is-choosing", isOpen);
+		if (isOpen) {
+			notices.clear(ENDED_SEND);
+		}
+		updateToolbar();
+		followSoon();
 	}
 
 	/** Moves unsaved text from its row to its pin, since the list closes. */
@@ -422,35 +590,25 @@ export function showInterface(request: Ask): Interface {
 		open.isInRow = false;
 		layer.append(open.composer.element);
 		if (open.remarkId !== undefined) {
-			sidebar.setEditor(open.remarkId, undefined);
+			panel.setEditor(open.remarkId, undefined);
 		}
 	}
 
-	/** Scrolls to a remark's mark, and makes it stand out. */
+	/** Goes to a remark from its row. One of another page opens that page, which then shows it. */
+	function openRemark(remark: Remark) {
+		if (onThisPage(remark)) {
+			select(remark);
+			return;
+		}
+		ask("keepSelection", { id: remark.id }).then(() => location.assign(remark.address), fail);
+	}
+
+	/** Makes a remark stand out, and scrolls to its place when it's on this page. */
 	function select(remark: Remark) {
 		current = remark.id;
-		if (remark.kind === "area") {
-			const { height, width, x, y } = remark.area;
-			scrollTo({
-				behavior: "instant",
-				left: x + width / 2 - innerWidth / 2,
-				top: y + height / 2 - innerHeight / 2,
-			});
-		} else if (remark.kind === "element") {
-			const place = pins.placeOf(remark);
-			if (place?.kind === "element") {
-				place.element.scrollIntoView({ behavior: "instant", block: "center", inline: "nearest" });
-			}
-		} else {
-			const range = textMarks.rangeOf(remark.id);
-			range?.startContainer.parentElement?.scrollIntoView({ behavior: "instant", block: "center" });
-			const { left, top } = range?.getBoundingClientRect() ?? new DOMRect();
-			// Its paragraph can be larger than the screen.
-			scrollBy({
-				behavior: "instant",
-				left: left < 0 || left > innerWidth ? left - innerWidth / 2 : 0,
-				top: top < 0 || top > innerHeight - TOOLBAR_ROOM ? top - innerHeight / 2 : 0,
-			});
+		const place = placeOf(remark);
+		if (place) {
+			bringToMiddle(place, freeBox());
 		}
 		showMarks();
 	}
@@ -459,7 +617,7 @@ export function showInterface(request: Ask): Interface {
 		commentButton.hidden = true;
 		mode?.leave();
 		if (isInRow && remarkId !== undefined) {
-			sidebar.setEditor(remarkId, composer.element);
+			panel.setEditor(remarkId, composer.element);
 		} else {
 			layer.append(composer.element);
 		}
@@ -470,7 +628,7 @@ export function showInterface(request: Ask): Interface {
 	function hideComment({ composer, isInRow, remarkId }: OpenComment) {
 		composer.element.remove();
 		if (isInRow && remarkId !== undefined) {
-			sidebar.setEditor(remarkId, undefined);
+			panel.setEditor(remarkId, undefined);
 		}
 		showMarks();
 		sendPanel.update(view);
@@ -484,11 +642,11 @@ export function showInterface(request: Ask): Interface {
 	function focusAfter(done: "cancelled" | "deleted" | "saved", closed: OpenComment) {
 		const { isInRow, remarkId } = closed;
 		if (remarkId !== undefined && done !== "deleted") {
-			if (!(isInRow ? sidebar.focusEdit(remarkId) : pins.focus(remarkId))) {
+			if (!(isInRow ? panel.focusOpener(remarkId) : pins.focus(remarkId))) {
 				focusHome();
 			}
 		} else if (done === "saved" && !mode) {
-			toolbar.sheetButton("remarks").focus();
+			toolbar.remarksButton.focus();
 		} else {
 			focusHome();
 		}
@@ -498,7 +656,9 @@ export function showInterface(request: Ask): Interface {
 		ask("restoreRemark", { id }).then((next) => {
 			changed(next);
 			announce(`Remark ${next.remarks.findIndex((remark) => remark.id === id) + 1} is back`);
-			if (openSheet !== "remarks" && !pins.focus(id)) {
+			if (isPanelOpen) {
+				panel.focusRow(id);
+			} else if (!pins.focus(id)) {
 				focusHome();
 			}
 		}, fail);
@@ -608,6 +768,9 @@ export function showInterface(request: Ask): Interface {
 
 	/** Gives comment mode the pointer, and keeps every press from the page, a modal dialog's own included. */
 	function onModeEvent(event: MouseEvent) {
+		if (panel.isDragged() || toolbar.isDragged()) {
+			return;
+		}
 		// A page's made-up event can end a drag, and do nothing else.
 		if (!mode || (!event.isTrusted && event.type !== "pointercancel")) {
 			return;
@@ -692,6 +855,7 @@ export function showInterface(request: Ask): Interface {
 			event.preventDefault();
 			return;
 		}
+		movesFocus = event.key === "Tab" || event.key.startsWith("Arrow");
 		if (event.key === "Shift") {
 			mode?.shift(true);
 		}
@@ -733,7 +897,7 @@ export function showInterface(request: Ask): Interface {
 		if (mode && (!isOurs || focused === mode.element)) {
 			return mode.key(event);
 		}
-		return isOurs && toolbar.key(event.key);
+		return isOurs && (panel.key(event) || toolbar.key(event.key));
 	}
 
 	function handleShortcut(event: KeyboardEvent, isOurs: boolean, isTyping: boolean): boolean {
@@ -768,7 +932,7 @@ export function showInterface(request: Ask): Interface {
 			return true;
 		}
 		if (letter === "r") {
-			toggleSheet("remarks");
+			togglePanel();
 			return true;
 		}
 		return false;
@@ -783,18 +947,21 @@ export function showInterface(request: Ask): Interface {
 		}
 	}
 
-	/** Undoes one thing: the open comment, then comment mode, then the open sheet. The page keeps its own Esc. */
+	/** Undoes one thing: the open comment, then comment mode, then the choices or the panel. The page keeps its own Esc. */
 	function escape(isOurs: boolean): boolean {
 		if (!mode && !isOurs) {
 			return false;
 		}
 		const comment = comments.open();
+		tooltip.close();
 		if (comment) {
 			comment.composer.cancel();
 		} else if (mode) {
 			stopMode();
-		} else {
-			closeSheet();
+		} else if (isChoosing) {
+			closeChoices();
+		} else if (isPanelOpen) {
+			closePanel();
 		}
 		return true;
 	}
@@ -812,11 +979,46 @@ export function showInterface(request: Ask): Interface {
 					if (type === "input") {
 						comments.open()?.composer.typed();
 					}
+					if (type.startsWith("pointero") || type.startsWith("focus")) {
+						pointAt(event);
+					}
 				}
 			},
 			captured,
 		);
 	}
+	for (const type of ["focusin", "focusout", "pointerover"]) {
+		// A move from one part of the interface to another never leaves it, so the window doesn't get it.
+		root.addEventListener(type, pointAt);
+	}
+	/** Lights what's pointed at and what has the focus, in the list and on the page, and shows its tooltip. */
+	function pointAt(event: Event | PointerEvent) {
+		if ("clientX" in event) {
+			const { clientX, clientY } = event;
+			pointed = root.elementFromPoint(clientX, clientY) ?? undefined;
+			// A part that moved under a resting pointer doesn't take the tooltip from the one with the focus.
+			if (clientX !== movedTo.x || clientY !== movedTo.y) {
+				tooltip.pointAt(pointed);
+			}
+			light();
+		} else {
+			// The focus is where it goes only after the event.
+			requestAnimationFrame(() => {
+				// After a save or a close, the focus moves by itself, and a tooltip there would only cover the page.
+				tooltip.focusOn(movesFocus ? (root.activeElement ?? undefined) : undefined);
+				light();
+			});
+		}
+	}
+
+	function light() {
+		const ids = [pointed, root.activeElement].flatMap(
+			(part) => part?.closest<HTMLElement>("[data-id]")?.dataset["id"] ?? [],
+		);
+		pins.light(new Set(ids));
+		panel.light(new Set(ids));
+	}
+
 	for (const type of POINTER_EVENTS) {
 		host.addEventListener(type, (event) => event.stopPropagation());
 	}
@@ -824,6 +1026,7 @@ export function showInterface(request: Ask): Interface {
 		"pointerdown",
 		(event) => {
 			pointerIsDown = event.target !== host;
+			tooltip.close();
 			if (event.isTrusted) {
 				const isRight = event.button === 2 || (event.button === 0 && event.ctrlKey);
 				const isOnPage = event.target !== host || isOnCover(event);
@@ -838,7 +1041,8 @@ export function showInterface(request: Ask): Interface {
 	addEventListener(
 		"pointermove",
 		({ clientX, clientY, target }) => {
-			pointer = target === host ? undefined : { x: clientX, y: clientY };
+			movedTo = { x: clientX, y: clientY };
+			pointer = target === host ? undefined : movedTo;
 		},
 		{ ...captured, passive: true },
 	);
@@ -857,16 +1061,27 @@ export function showInterface(request: Ask): Interface {
 	}
 	document.addEventListener("selectionchange", offerComment, { signal });
 	addEventListener("scroll", followPage, { ...captured, passive: true });
-	addEventListener("resize", followPage, { signal });
+	addEventListener("resize", followSoon, { signal });
 	document.addEventListener(
 		"visibilitychange",
 		() => {
-			// Another tab with the same page may have changed its remarks.
+			// Another tab with the same site may have changed its remarks, or where they go.
 			if (document.visibilityState === "visible") {
 				refresh();
+				sendPanel.readTarget();
 			}
 		},
 		{ signal },
+	);
+	addEventListener(
+		"focus",
+		({ target }) => {
+			// A window beside this one may have, too, and no tab was hidden.
+			if (target === window) {
+				refresh();
+			}
+		},
+		captured,
 	);
 
 	const observer = new MutationObserver((changes) => {
@@ -899,7 +1114,7 @@ export function showInterface(request: Ask): Interface {
 			showMarks();
 		}
 		if (pageChanged) {
-			sidebar.update(view);
+			panel.update(view);
 		}
 		contentChanged = false;
 		pageChanged = false;
@@ -917,14 +1132,14 @@ export function showInterface(request: Ask): Interface {
 		checkAddress();
 		findAgain();
 		comments.openWaiting();
+		arrive();
 		// An image that loads or an animation moves the page without telling.
 		followPage();
 	}, CHECK_EVERY);
 
 	document.documentElement.append(host);
-	toolbar.update(view, openSheet);
-	setLetterKeys(letterKeys);
-	ask("settings", {}).then((settings) => setLetterKeys(settings.letterKeys), fail);
+	applySettings({ letterKeys, side: "right", toolbar: "center" });
+	ask("settings", {}).then((settings) => applySettings({ ...settings, ...changedSettings }), fail);
 	refresh();
 	return {
 		commentOnThis,
@@ -940,6 +1155,9 @@ export function showInterface(request: Ask): Interface {
 		},
 	};
 }
+
+/** Whether the window has room for a panel at its side. */
+const isWide = () => innerWidth >= WIDE;
 
 function nextFrame(): Promise<void> {
 	return new Promise((resolve) => {
