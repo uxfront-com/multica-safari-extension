@@ -55,6 +55,14 @@ export interface Target {
 	agentId: string;
 }
 
+/** A label of a workspace's issues. */
+export interface Label {
+	id: string;
+	name: string;
+	/** As Multica gives it, like "#16a34a". Check that it's six hex digits before it goes in a style. */
+	color: string;
+}
+
 /** Where the site's last send stands. */
 export type SendState =
 	| { phase: "idle" }
@@ -76,6 +84,8 @@ export interface SiteView {
 	/** The title of each page that has remarks, by its address. */
 	titles: Record<string, string>;
 	send: SendState;
+	/** The labels chosen for this review. They're always from the workspace of the site's saved target. */
+	labels?: Array<Label>;
 	/** Why the remarks of an earlier version aren't here, when they couldn't be moved. Only `review` tells. */
 	moveProblem?: string;
 }
@@ -154,8 +164,25 @@ export interface Requests {
 	};
 	/** Where one click sends the site's review, read from Multica each time, or `null` when it has to be chosen. */
 	sendTarget: { input: object; output: { target: Target; agentName: string } | null };
-	/** Sends the whole site's remarks. An unconfirmed review is sent again to its own target, whatever this one says. */
-	send: { input: Target & { agentName: string }; output: SiteView };
+	/** The labels a review can ask for in a workspace, read from Multica each time. */
+	labels: { input: { workspaceId: string }; output: Array<Label> };
+	/**
+	 * Saves the site's target and the labels of its next review together. It's refused while a review is being
+	 * sent or is unconfirmed. A label that was chosen before can stay, even when it's gone from Multica.
+	 */
+	choose: {
+		input: Target & { agentName: string; labelIds: Array<string> };
+		output: SiteView;
+	};
+	/**
+	 * Sends the whole site's remarks. An unconfirmed review is sent again to its own target, whatever this one says.
+	 * With `labelIds`, the target and the labels have to be the ones `choose` saved, or it fails with
+	 * `choice_changed`. Without it, the review asks for no labels.
+	 */
+	send: {
+		input: Target & { agentName: string; labelIds?: Array<string> };
+		output: SiteView;
+	};
 	/** Sends an unconfirmed review again. It never starts a new one, even if the review has settled since. */
 	retry: { input: object; output: SiteView };
 	/** Gives up on what's unconfirmed and unlocks its remarks. The agent may then get them twice. */
