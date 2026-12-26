@@ -56,15 +56,20 @@ export function refill(container: HTMLElement, ...children: Array<Node>): void {
 	}
 }
 
+/** Where a PNG's header holds its width, which its height follows. Each is 4 bytes. */
+const PNG_WIDTH_AT = 16;
+const PNG_HEIGHT_AT = 20;
+
 /**
  * Draws a base64 PNG on a canvas. An `img` would need its data in an address, which a page's content
- * security policy can block.
+ * security policy can block. The canvas has its size at once, so nothing around it moves when the drawing comes.
  */
 export async function drawImage(canvas: HTMLCanvasElement, pngBase64: string): Promise<void> {
 	const bytes = Uint8Array.from(atob(pngBase64), (character) => character.charCodeAt(0));
+	const header = new DataView(bytes.buffer);
+	canvas.width = header.getUint32(PNG_WIDTH_AT);
+	canvas.height = header.getUint32(PNG_HEIGHT_AT);
 	const image = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
-	canvas.width = image.width;
-	canvas.height = image.height;
 	canvas.getContext("2d")?.drawImage(image, 0, 0);
 	image.close();
 }

@@ -7,7 +7,7 @@ import { element } from "./dom.js";
 import { nameOf } from "./element.js";
 import { readEnvironment } from "./environment.js";
 import { LOCKED } from "./panel.js";
-import { screenshot } from "./picture.js";
+import { readyScreenshot } from "./picture.js";
 import { findPlace } from "./pins.js";
 import { bringIntoView } from "./place.js";
 import type { Place } from "./place.js";
@@ -397,7 +397,7 @@ function subjectView(
 		return element("blockquote", {}, subject.quote);
 	}
 	if (subject.kind === "area" && picture) {
-		return screenshot(async () => picture.pngBase64, failed);
+		return readyScreenshot(picture.pngBase64, failed);
 	}
 	const name = subject.kind === "area" ? "An area of the page" : nameOf(subject);
 	return element("p", { className: "about" }, name);

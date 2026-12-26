@@ -1,14 +1,26 @@
 import { button, drawImage, element } from "./dom.js";
 
+const emptyScreenshot = () => element("canvas", { ariaLabel: "Screenshot", role: "img" });
+
 /** A canvas that fills in once its screenshot is read. */
 export function screenshot(
 	read: () => Promise<string>,
 	failed: (error: unknown) => void,
 ): HTMLCanvasElement {
-	const canvas = element("canvas", { ariaLabel: "Screenshot", role: "img" });
+	const canvas = emptyScreenshot();
 	read()
 		.then((image) => drawImage(canvas, image))
 		.catch(failed);
+	return canvas;
+}
+
+/** A canvas for a screenshot that's read already. It has its full size from the start. */
+export function readyScreenshot(
+	pngBase64: string,
+	failed: (error: unknown) => void,
+): HTMLCanvasElement {
+	const canvas = emptyScreenshot();
+	drawImage(canvas, pngBase64).catch(failed);
 	return canvas;
 }
 
