@@ -1,9 +1,18 @@
-import type { Remark, Requests, SendState, SiteView, Target } from "../shared/messages.js";
+import type { Label, Remark, Requests, SendState, SiteView, Target } from "../shared/messages.js";
 import { siteOf } from "./address.js";
 import { describeFailure, Failure } from "./failure.js";
+import { currentLabels, labelsToChoose } from "./labels.js";
 import { imageName, reviewMessage } from "./message.js";
 import type { CallNative, NativeFailure } from "./native.js";
-import type { Chat, Snapshot, Store, StoredRemark, StoredSend, StoredSite } from "./store.js";
+import type {
+	Chat,
+	Choice,
+	Snapshot,
+	Store,
+	StoredRemark,
+	StoredSend,
+	StoredSite,
+} from "./store.js";
 
 interface Dependencies {
 	store: Store;
@@ -17,6 +26,8 @@ interface Dependencies {
 interface NewReview {
 	/** The chat of a refused try, when it's for the same target. */
 	chat: Chat | undefined;
+	/** The labels it asks for, all from the target's workspace. */
+	labels: Array<Label>;
 	remarks: Array<Remark>;
 	target: Target;
 	titles: Record<string, string>;
@@ -47,19 +58,21 @@ export function createReviews({ callNative, newId, now, store }: Dependencies) {
 	/** The remarks of each send under way, by site. */
 	const sending = new Map<string, Array<string>>();
 
-	function view(address: string, { remarks, send, titles }: StoredSite): SiteView {
+	function view(address: string, { labels = [], remarks, send, titles }: StoredSite): SiteView {
 		return {
 			address,
+			labels,
 			remarks: present(remarks),
 			send: sendState(send, sending.get(siteOf(address))),
 			titles,
 		};
 	}
 
-	/** Changes a site's record, and removes what was deleted too long ago to be put back. */
+	/** Changes a site's record, with its choice if given, and removes what was deleted too long ago to be put back. */
 	function change(
 		address: string,
 		update: (stored: StoredSite) => Promise<StoredSite> | StoredSite,
+		choice?: Choice,
 	): Promise<SiteView> {
 		const site = siteOf(address);
 		return store.exclusive(site, async () => {
@@ -76,7 +89,7 @@ export function createReviews({ callNative, newId, now, store }: Dependencies) {
 					Object.entries(updated.titles).filter(([page]) => addresses.has(page)),
 				),
 			};
-			await store.saveSite(site, stored);
+			await store.saveSite(site, stored, choice);
 			const expired = updated.remarks.filter((remark) => !isKept(remark));
 			if (expired.length > 0) {
 				await store.removeImages(expired.map(({ id }) => id));
@@ -105,7 +118,8 @@ export function createReviews({ callNative, newId, now, store }: Dependencies) {
 			if (sending.has(site)) {
 				throw new Failure("already_sending", "This review is being sent.");
 			}
-			const { remarks: stored, send, titles } = await store.site(site);
+			const stored = await store.site(site);
+			const { send, titles } = stored;
 			if (send.phase === "unconfirmed") {
 				sending.set(site, remarkIdsOf(send.snapshots));
 				return { snapshots: send.snapshots };
@@ -113,20 +127,31 @@ export function createReviews({ callNative, newId, now, store }: Dependencies) {
 			if (!destination) {
 				throw new Failure("nothing_to_retry", "This review isn't waiting for an answer any more.");
 			}
-			const remarks = present(stored);
+			const { labelIds, ...choice } = destination;
+			const saved = await store.choice(site);
+			const chosen = stored.labels ?? [];
+			if (labelIds && !(saved && sameTarget(saved, choice) && sameIds(chosen, labelIds))) {
+				throw new Failure(
+					"choice_changed",
+					"The agent or the labels were changed somewhere else, so nothing was sent. Check them, then send again.",
+				);
+			}
+			const remarks = present(stored.remarks);
 			if (remarks.length === 0) {
 				throw new Failure("nothing_to_send", "There are no remarks to send on this site.");
 			}
-			await store.saveChoice(site, destination);
+			const isSameWorkspace = saved?.workspaceId === choice.workspaceId;
+			await store.saveSite(site, { ...stored, labels: isSameWorkspace ? chosen : [] }, choice);
 			sending.set(
 				site,
 				remarks.map((remark) => remark.id),
 			);
-			const { agentId, projectId, workspaceId } = destination;
+			const { agentId, projectId, workspaceId } = choice;
 			const target = { agentId, projectId, workspaceId };
 			const chat = send.phase === "refused" ? send.chat : undefined;
 			return {
 				chat: chat && sameTarget(chat.target, target) ? chat : undefined,
+				labels: labelIds ? chosen : [],
 				remarks,
 				target,
 				titles,
@@ -137,13 +162,14 @@ export function createReviews({ callNative, newId, now, store }: Dependencies) {
 	/** Does every step before the post. A failure here means Multica never got the review. */
 	async function prepare(
 		address: string,
-		{ chat: reusable, remarks, target, titles }: NewReview,
+		{ chat: reusable, labels, remarks, target, titles }: NewReview,
 	): Promise<{ snapshot: Snapshot } | { refused: StoredSend }> {
 		const site = siteOf(address);
 		let chat = reusable;
 		const refused = (reason: string) => ({ refused: { chat, phase: "refused" as const, reason } });
 		try {
 			const { workspaceId } = target;
+			const asked = await currentLabels(callNative, workspaceId, labels);
 			const attachmentIds: Array<string> = [];
 			for (const [index, remark] of remarks.entries()) {
 				if (remark.picture === "none") {
@@ -176,7 +202,7 @@ export function createReviews({ callNative, newId, now, store }: Dependencies) {
 			const snapshot: Snapshot = {
 				attachmentIds,
 				chat,
-				content: reviewMessage({ remarks, site, titles }),
+				content: reviewMessage({ labels: asked, remarks, site, titles }),
 				remarkIds: remarks.map((remark) => remark.id),
 				submissionId: newId(),
 			};
@@ -214,8 +240,11 @@ export function createReviews({ callNative, newId, now, store }: Dependencies) {
 			const end = await post(snapshot, isRepeat);
 			ended.push({ end, snapshot });
 			const sentIds = end.phase === "sent" ? snapshot.remarkIds : [];
+			// An earlier version's review asked for no labels, so the chosen ones are still for the next.
+			const usedLabels = end.phase === "sent" && !snapshot.isMoved;
 			await change(address, (stored) => ({
 				...stored,
+				labels: usedLabels ? [] : stored.labels,
 				remarks: stored.remarks.filter((remark) => !sentIds.includes(remark.id)),
 				send: sendAfter(ended, snapshots.slice(index + 1)),
 			}));
@@ -253,6 +282,29 @@ export function createReviews({ callNative, newId, now, store }: Dependencies) {
 					remarks: [...stored.remarks, { ...subject, address, comment, environment, id, picture }],
 					titles: { ...stored.titles, [address]: shortened(title) },
 				};
+			});
+		},
+
+		/** Saves where the site's next review goes, and the labels it asks for. */
+		choose(address: string, { labelIds, ...choice }: Requests["choose"]["input"]) {
+			const site = siteOf(address);
+			// Choices wait for each other, so the last one wins. They read Multica's list outside the site's own
+			// lock, so a slow answer holds up no remark.
+			return store.exclusive(`choice of ${site}`, async () => {
+				const { workspaceId } = choice;
+				const pick = await labelsToChoose(callNative, workspaceId, labelIds);
+				const update = async (stored: StoredSite) => {
+					if (sending.has(site) || stored.send.phase === "unconfirmed") {
+						throw new Failure(
+							"choice_locked",
+							"The agent and the labels can't change until Multica confirms this review.",
+						);
+					}
+					const saved = await store.choice(site);
+					const isSameWorkspace = saved?.workspaceId === workspaceId;
+					return { ...stored, labels: pick((isSameWorkspace && stored.labels) || []) };
+				};
+				return change(address, update, choice);
 			});
 		},
 
@@ -404,6 +456,12 @@ function sendState(stored: StoredSend, sendingIds: Array<string> | undefined): S
 		case "sent":
 			return stored;
 	}
+}
+
+/** Whether the ids are those of the labels, in any order. */
+function sameIds(labels: ReadonlyArray<Label>, ids: ReadonlyArray<string>): boolean {
+	const wanted = new Set(ids);
+	return wanted.size === labels.length && labels.every(({ id }) => wanted.has(id));
 }
 
 function sameTarget(one: Target, other: Target): boolean {

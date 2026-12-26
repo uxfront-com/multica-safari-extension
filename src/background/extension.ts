@@ -14,6 +14,7 @@ import { pageAddress, siteOf } from "./address.js";
 import { cropImage } from "./capture.js";
 import { createEntryPoints } from "./entry-points.js";
 import { describeFailure, Failure } from "./failure.js";
+import { readLabels } from "./labels.js";
 import { movePages } from "./migrate.js";
 import { createCallNative } from "./native.js";
 import { createReviewMode } from "./review-mode.js";
@@ -94,11 +95,14 @@ export function startBackground(browser: typeof Browser): void {
 	const handlers: Handlers = {
 		addRemark: ({ address }, input) => reviews.addRemark(address, input),
 		capture: (page, { area, viewportWidth }) => capture(page, area, viewportWidth),
+		choose: ({ address }, { agentId, agentName, labelIds, projectId, workspaceId }) =>
+			reviews.choose(address, { agentId, agentName, labelIds, projectId, workspaceId }),
 		deleteRemark: ({ address }, input) => reviews.deleteRemark(address, input),
 		draft: ({ address }) => drafts.draft(address),
 		editRemark: ({ address }, input) => reviews.editRemark(address, input),
 		image: (_page, input) => reviews.image(input),
 		keepDraft: ({ address }, { draft }) => drafts.keepDraft(address, draft),
+		labels: (_page, { workspaceId }) => readLabels(callNative, workspaceId),
 		restoreRemark: ({ address }, input) => reviews.restoreRemark(address, input),
 		retry: ({ address }) => reviews.send(address),
 		review: async ({ address }) => ({
@@ -107,8 +111,8 @@ export function startBackground(browser: typeof Browser): void {
 		}),
 		saveSettings: async ({ address }, input) =>
 			withShortcut(await store.saveSettings(siteOf(address), input)),
-		send: ({ address }, { agentId, agentName, projectId, workspaceId }) =>
-			reviews.send(address, { agentId, agentName, projectId, workspaceId }),
+		send: ({ address }, { agentId, agentName, labelIds, projectId, workspaceId }) =>
+			reviews.send(address, { agentId, agentName, labelIds, projectId, workspaceId }),
 		sendTarget: ({ address }) => targets.sendTarget(address),
 		settings: async ({ address }) => withShortcut(await store.settings(siteOf(address))),
 		startOver: ({ address }) => reviews.startOver(address),
