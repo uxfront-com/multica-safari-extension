@@ -62,6 +62,7 @@ const FIRST_SETTINGS: SiteSettings = { isFolded: true, side: "right", toolbar: "
 const choiceKey = (site: string) => `choice:${site}`;
 const draftKey = (address: string) => `draft:${address}`;
 const imageKey = (remarkId: string) => `image:${remarkId}`;
+const selectionKey = (tabId: number) => `selection:${tabId}`;
 const settingsKey = (site: string) => `settings:${site}`;
 const siteKey = (site: string) => `site:${site}`;
 
@@ -142,6 +143,22 @@ export function createDrafts(session: StorageArea) {
 				? session.set({ [draftKey(address)]: draft })
 				: session.remove([draftKey(address)]));
 			return null;
+		},
+	};
+}
+
+/** The remark each tab is on its way to, in an area that's emptied when Safari quits. */
+export function createSelections(session: StorageArea) {
+	return {
+		async keepSelection(tabId: number, id: string): Promise<null> {
+			await session.set({ [selectionKey(tabId)]: id });
+			return null;
+		},
+		/** Gives it once, so a later reload doesn't scroll to it again. */
+		async takeSelection(tabId: number): Promise<string | null> {
+			const id = await readItem(session, selectionKey(tabId), isString);
+			await session.remove([selectionKey(tabId)]);
+			return id ?? null;
 		},
 	};
 }

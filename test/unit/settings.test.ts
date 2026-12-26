@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { createDrafts } from "../../src/background/store.js";
+import { createDrafts, createSelections } from "../../src/background/store.js";
 import type { Draft } from "../../src/shared/messages.js";
 import { background, OTHER_PAGE, PAGE, TEXT } from "../support/background.js";
 import { memoryStorage } from "../support/memory-storage.js";
@@ -49,4 +49,13 @@ test("keeps each page's unsaved text, with the remark an edit is of, until it's 
 	await drafts.keepDraft(PAGE, null);
 	expect(await drafts.draft(PAGE)).toBeNull();
 	expect(await drafts.draft(OTHER_PAGE)).toEqual(edit);
+});
+
+test("gives each tab the remark it's on its way to, once", async () => {
+	const selections = createSelections(memoryStorage());
+	await selections.keepSelection(1, "id-1");
+	await selections.keepSelection(2, "id-2");
+	expect(await selections.takeSelection(1)).toBe("id-1");
+	expect(await selections.takeSelection(1)).toBeNull();
+	expect(await selections.takeSelection(2)).toBe("id-2");
 });

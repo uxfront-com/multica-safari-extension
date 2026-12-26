@@ -193,6 +193,10 @@ export interface Requests {
 	draft: { input: object; output: Draft | null };
 	/** Keeps the page's unsaved text until Safari quits. `null` removes it. */
 	keepDraft: { input: { draft: Draft | null }; output: null };
+	/** Notes a remark of another page of the site, to be shown once this tab is there. */
+	keepSelection: { input: { id: string }; output: null };
+	/** The remark that was noted for this tab. It's given once. */
+	takeSelection: { input: object; output: string | null };
 	turnOff: { input: object; output: null };
 }
 
