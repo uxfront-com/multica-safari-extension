@@ -46,8 +46,6 @@ const CHECK_EVERY = 500;
 const WAITING_CHECKS = 10;
 /** Under this width, the panel is a sheet over the toolbar. */
 const WIDE = 700;
-/** The least height over the Send sheet that a remark's place can scroll to. */
-const ROOM = 100;
 /** A comment goes beside the pin of anything taller than this, since its other end would be far away. */
 const TALL = 160;
 /** Events that would reach the page's own listeners, like one that closes a menu on any click. */
@@ -362,11 +360,11 @@ export function showInterface(request: Ask): Interface {
 		return new DOMRect(isLeft ? list.width : 0, 0, innerWidth - list.width, top);
 	}
 
-	/** Where a place can scroll to: over what's stacked on the toolbar, or beside it when that leaves no room. */
+	/** Where a place can scroll to: over what's stacked on the toolbar. */
 	function openBox(): DOMRect {
 		const free = freeBox();
 		const over = Math.min(free.bottom, ...boxesOf(...stacked).map(({ top }) => top)) - free.top;
-		return over < ROOM ? free : new DOMRect(free.x, free.y, free.width, over);
+		return new DOMRect(free.x, free.y, free.width, over);
 	}
 
 	function updateToolbar() {

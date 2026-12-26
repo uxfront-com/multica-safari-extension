@@ -9,9 +9,12 @@ import {
 	changeButton,
 	chooseWorkspace,
 	commentOnArea,
+	commentOnElement,
 	commentOnText,
+	commentToggle,
 	drag,
 	expect,
+	interceptAnswers,
 	isUncovered,
 	markedText,
 	quoteWithKey,
@@ -305,6 +308,27 @@ test("a pin stays clear of Undo", async ({ page }) => {
 	await rows(page).nth(3).getByRole("button").first().click();
 	await expect(page.locator(".undo")).toBeVisible();
 	expect(await isUncovered(page.locator("button.pin.current"))).toBe(true);
+});
+
+test("a pin stays clear of a notice", async ({ page }) => {
+	await commentOnElement(page, "#buy", "Too small");
+	await commentToggle(page).click();
+	await interceptAnswers(page, "deleteRemark", { failure: "It can't be deleted now." });
+	await page.getByRole("button", { name: "Remarks 3" }).click();
+	await page.getByRole("button", { name: "Delete remark 3" }).click();
+	const notice = page.locator(".notice");
+	await expect(notice).toBeVisible();
+	const { height, width, x, y } = await boxOf(page, ".notice");
+	await page.locator("#buy").evaluate(
+		(buy, style) => {
+			buy.style.cssText = style;
+		},
+		`position: fixed; left: ${x + width / 2}px; top: ${y + height / 2}px`,
+	);
+	// Longer than the interface's half-second check, which follows the button.
+	await page.waitForTimeout(800);
+	await expect(notice).toBeVisible();
+	expect(await isUncovered(page.locator("button.pin").filter({ hasText: "3" }))).toBe(true);
 });
 
 for (const [size, viewport] of [
