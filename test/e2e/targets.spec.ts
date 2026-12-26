@@ -1,5 +1,5 @@
 import { answered, LAB, STUDIO } from "../support/fake-multica.js";
-import { commentOnText, expect, LOCAL, SECURE, serveSecurely, test } from "./extension.js";
+import { LOCAL, SECURE, commentOnText, expect, serveSecurely, test } from "./extension.js";
 
 const REFUSED = "Sign in to the Multica app on this Mac, then try again.";
 

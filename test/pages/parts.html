@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width" />
+		<title>Parts of a page</title>
+		<style>
+			* {
+				box-sizing: border-box;
+			}
+			body {
+				min-height: 2400px;
+				margin: 0;
+				padding: 40px;
+				font: 16px/1.5 system-ui;
+			}
+			section {
+				margin-bottom: 24px;
+			}
+			#pane {
+				width: 260px;
+				height: 120px;
+				overflow: auto;
+				border: 1px solid;
+			}
+			#pane div {
+				height: 60px;
+				padding: 8px;
+			}
+			iframe {
+				width: 260px;
+				height: 80px;
+			}
+			#target {
+				width: 300px;
+				height: 200px;
+				padding: 60px 40px;
+				background: rgb(255, 0, 0);
+				color: rgb(255, 0, 0);
+			}
+			#target div {
+				height: 60px;
+			}
+		</style>
+	</head>
+	<body>
+		<section>
+			<a id="link" href="#followed">Read the terms</a>
+			<button id="press" onclick="this.textContent = 'Pressed'">Add to cart</button>
+			<label>Your name <input id="field" /></label>
+		</section>
+		<section>
+			<textarea id="area" aria-label="Notes"></textarea>
+			<div id="editable" contenteditable="true" aria-label="Story">Once</div>
+			<closed-field id="closed"></closed-field>
+		</section>
+		<section>
+			<div id="pane">
+				<div>First row</div>
+				<div>Second row</div>
+				<div>Third row</div>
+				<div id="last-row">Fourth row</div>
+			</div>
+		</section>
+		<iframe id="frame" title="Frame" srcdoc="<button>Inside</button>"></iframe>
+		<section id="target"><div id="inner">Red on red</div></section>
+		<script>
+			customElements.define(
+				"closed-field",
+				class extends HTMLElement {
+					constructor() {
+						super();
+						this.inside = document.createElement("input");
+						this.attachShadow({ mode: "closed" }).append(this.inside);
+					}
+				},
+			);
+		</script>
+	</body>
+</html>

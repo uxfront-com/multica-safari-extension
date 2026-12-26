@@ -1,4 +1,4 @@
-import { drawArea, expect, LOCAL, selectText, test } from "./extension.js";
+import { LOCAL, commentToggle, cover, drawArea, expect, selectText, test } from "./extension.js";
 
 const FIELD = { name: "Comment on the selected text" };
 
@@ -27,18 +27,47 @@ test("comments on the selection with review mode on, also when the page never he
 }) => {
 	await extension.clickButton();
 	await selectText(page, "#offer", "Sunday");
-	await page.locator("#offer").dispatchEvent("pointerdown", { button: 2 });
+	// The menu opens on the press, and takes the rest of the click.
+	const { x, y } = await page.evaluate(() => {
+		const { left, top } = getSelection()?.getRangeAt(0).getBoundingClientRect() ?? new DOMRect();
+		return { x: left + 5, y: top + 5 };
+	});
+	await page.mouse.move(x, y);
+	await page.mouse.down({ button: "right" });
 	await extension.chooseMenuItem("Sunday");
 	await expect(page.locator("blockquote")).toHaveText("Sunday");
 	expect(await page.locator("multica-review").count()).toBe(1);
 });
 
-test("says what to do when nothing is selected", async ({ extension, page }) => {
+test("starts comment mode when nothing is known, and one click finishes it", async ({
+	extension,
+	page,
+}) => {
 	await extension.chooseMenuItem();
-	await expect(page.getByRole("alert").filter({ visible: true })).toContainText(
-		"Select the text you want to comment on",
-	);
-	await expect(page.getByRole("textbox")).toHaveCount(0);
+	await expect(cover(page)).toBeFocused();
+	await page.locator("#buy").click({ force: true });
+	await expect(page.locator(".about")).toHaveText("button “Buy”");
+});
+
+test("one selected word can be the browser's choice, so its element is pinned", async ({
+	extension,
+	page,
+}) => {
+	await selectText(page, "#offer", "Sunday");
+	await extension.chooseMenuItem("Sunday");
+	await expect(page.locator(".about")).toHaveText("paragraph “Buy 2 for 1 until Sunday.”");
+});
+
+test("with review mode on, comments on the element that was right-clicked", async ({
+	extension,
+	page,
+}) => {
+	await extension.clickButton();
+	await selectText(page, "#offer", "2 for 1");
+	await page.locator("#buy").click({ button: "right" });
+	await extension.chooseMenuItem();
+	await expect(page.locator(".about")).toHaveText("button “Buy”");
+	await expect(page.locator("#buy")).toHaveText("Buy");
 });
 
 test("keeps a comment that isn't saved", async ({ extension, page }) => {
@@ -54,12 +83,11 @@ test("keeps a comment that isn't saved", async ({ extension, page }) => {
 	await expect(page.locator("blockquote")).toHaveText("2 for 1");
 });
 
-test("leaves the drawing of an area", async ({ extension, page }) => {
+test("goes on from comment mode", async ({ extension, page }) => {
 	await extension.clickButton();
 	await selectText(page, "#offer", "2 for 1");
-	await page.getByRole("button", { name: "Comment on an area" }).click();
+	await commentToggle(page).click();
 	await extension.chooseMenuItem("2 for 1");
-	await expect(page.getByRole("application")).toHaveCount(0);
 	await expect(page.getByRole("textbox", FIELD)).toBeVisible();
 	await page.keyboard.press("Escape");
 	await drawArea(page, { height: 60, width: 90, x: 30, y: 200 });

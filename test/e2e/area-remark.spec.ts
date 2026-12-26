@@ -2,12 +2,17 @@ import type { Page } from "@playwright/test";
 
 import type { SiteView } from "../../src/shared/messages.js";
 import {
+	LOCAL,
 	commentOnArea,
 	commentOnText,
+	commentToggle,
+	cover,
+	drag,
 	drawArea,
 	expect,
-	LOCAL,
 	markedText,
+	quoteWithKey,
+	reviewOf,
 	selectText,
 	test,
 } from "./extension.js";
@@ -71,7 +76,7 @@ for (const scale of [1, 2]) {
 test("draws in any direction, and past the edge of the screen", async ({ extension, page }) => {
 	await page.goto(LOCAL);
 	await extension.clickButton();
-	await page.getByRole("button", { name: "Comment on an area" }).click();
+	await commentToggle(page).click();
 	await page.mouse.move(200, 150);
 	await page.mouse.down();
 	await page.mouse.move(-40, -30, { steps: 3 });
@@ -86,12 +91,12 @@ test("draws in any direction, and past the edge of the screen", async ({ extensi
 test("Escape cancels the drawing, in the middle of a drag too", async ({ extension, page }) => {
 	await page.goto(LOCAL);
 	await extension.clickButton();
-	const cover = page.getByRole("application", { name: "Draw an area" });
-	const start = page.getByRole("button", { name: "Comment on an area" });
+	const covered = cover(page);
+	const start = commentToggle(page);
 	await start.click();
-	await expect(cover).toBeVisible();
+	await expect(covered).toBeVisible();
 	await page.keyboard.press("Escape");
-	await expect(cover).toHaveCount(0);
+	await expect(covered).toHaveCount(0);
 
 	await start.click();
 	await page.mouse.move(50, 50);
@@ -99,7 +104,7 @@ test("Escape cancels the drawing, in the middle of a drag too", async ({ extensi
 	await page.mouse.move(200, 200);
 	await page.keyboard.press("Escape");
 	await page.mouse.up();
-	await expect(cover).toHaveCount(0);
+	await expect(covered).toHaveCount(0);
 	await expect(start).toBeFocused();
 	await page.locator("#buy").click();
 	await expect(page.locator("#buy")).toHaveText("Bought");
@@ -141,20 +146,20 @@ test("a capture that ends on the app's next page opens no comment there", async 
 	await expect(page.getByRole("textbox", FIELD)).toHaveCount(0);
 });
 
-test("a click that slipped draws nothing, and the drawing goes on", async ({ extension, page }) => {
+test("a drag that slipped is a click, and draws no area", async ({ extension, page }) => {
 	await page.goto(LOCAL);
 	await extension.clickButton();
-	await page.getByRole("button", { name: "Comment on an area" }).click();
-	await page.mouse.click(300, 300);
-	await expect(page.getByRole("application", { name: "Draw an area" })).toBeVisible();
+	await commentToggle(page).click();
+	await drag(page, { x: 300, y: 300 }, { x: 304, y: 303 });
+	await expect(page.getByRole("textbox", { name: "Comment on the element" })).toBeVisible();
 });
 
 test("draws from the keyboard", async ({ extension, page }) => {
 	await page.goto(LOCAL);
 	await extension.clickButton();
-	await page.getByRole("button", { name: "Comment on an area" }).focus();
+	await commentToggle(page).focus();
 	await page.keyboard.press("Enter");
-	await page.keyboard.press("ArrowUp");
+	await page.keyboard.press("Shift+ArrowUp");
 	await page.keyboard.press("ArrowLeft");
 	await page.keyboard.press("Shift+ArrowDown");
 	await expect(page.getByRole("status")).toHaveText(
@@ -168,7 +173,7 @@ test("draws from the keyboard", async ({ extension, page }) => {
 		.toMatchObject([{ area: { height: 210, width: 320, x: 470, y: 260 } }]);
 });
 
-test("a capture that fails says why, and brings the interface back", async ({
+test("a capture that fails says why, and the comment opens without a picture", async ({
 	extension,
 	page,
 }) => {
@@ -177,17 +182,26 @@ test("a capture that fails says why, and brings the interface back", async ({
 	extension.tabIsActive = false;
 	await drawArea(page, { height: 100, width: 100, x: 50, y: 50 });
 	await expect(page.getByRole("alert").filter({ visible: true })).toHaveText(
-		/Another tab came to the front/,
+		/^This remark has no screenshot\. Another tab came to the front/,
 	);
-	await expect(page.getByRole("button", { name: "Comment on an area" })).toBeFocused();
+	await expect(page.getByRole("textbox", FIELD)).toBeFocused();
+	await page.keyboard.type("Still said");
+	await page.keyboard.press("Meta+Enter");
+	await expect
+		.poll(async () => (await reviewOf(page)).remarks)
+		.toMatchObject([{ comment: "Still said", picture: "none" }]);
 });
 
-test("keys pressed before the comment opens don't move the page", async ({ extension, page }) => {
+test("what's typed before the comment opens goes in it, and doesn't move the page", async ({
+	extension,
+	page,
+}) => {
 	await page.goto(LOCAL);
 	await extension.clickButton();
 	await drawArea(page, { height: 100, width: 100, x: 50, y: 50 });
-	await page.keyboard.type("   ");
+	await page.keyboard.type("Too   far");
 	await expect(page.getByRole("textbox", FIELD)).toBeFocused();
+	await expect(page.getByRole("textbox", FIELD)).toHaveValue("Too   far");
 	expect(await page.evaluate(() => scrollY)).toBe(0);
 });
 
@@ -195,31 +209,31 @@ test("starting to draw keeps a comment that's half written", async ({ extension,
 	await page.goto(LOCAL);
 	await extension.clickButton();
 	await selectText(page, "#offer", "2 for 1");
-	await page.keyboard.press("Alt+KeyC");
+	await quoteWithKey(page);
 	await page.keyboard.type("Half");
-	await page.getByRole("button", { name: "Comment on an area" }).click();
+	await commentToggle(page).click();
 	const field = page.getByRole("textbox", { name: "Comment on the selected text" });
 	await expect(field).toHaveValue("Half");
 	await expect(field).toBeFocused();
-	await expect(page.getByRole("application", { name: "Draw an area" })).toHaveCount(0);
+	await expect(cover(page)).toHaveCount(0);
 });
 
 test("only a whole drag with the main button draws", async ({ extension, page }) => {
 	await page.goto(LOCAL);
 	await extension.clickButton();
-	await page.getByRole("button", { name: "Comment on an area" }).click();
-	const cover = page.getByRole("application", { name: "Draw an area" });
+	await commentToggle(page).click();
+	const covered = cover(page);
 	await page.mouse.move(100, 100);
 	await page.mouse.down({ button: "right" });
 	await page.mouse.move(300, 300);
 	await page.mouse.up({ button: "right" });
-	await expect(cover).toBeVisible();
+	await expect(covered).toBeVisible();
 	await page.mouse.move(100, 100);
 	await page.mouse.down();
 	await page.mouse.move(300, 300);
-	await cover.dispatchEvent("pointercancel");
+	await covered.dispatchEvent("pointercancel");
 	await page.mouse.up();
 	await page.waitForTimeout(300);
-	await expect(cover).toBeVisible();
+	await expect(covered).toBeVisible();
 	await expect(page.getByRole("textbox", FIELD)).toHaveCount(0);
 });

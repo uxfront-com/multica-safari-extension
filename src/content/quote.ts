@@ -19,7 +19,7 @@ interface PageText {
 /** How much text on either side of a quote is kept, to tell it from the same words elsewhere. */
 const CONTEXT = 64;
 
-const isText = (node: Node): node is Text => node.nodeType === Node.TEXT_NODE;
+export const isText = (node: Node): node is Text => node.nodeType === Node.TEXT_NODE;
 
 const withoutSpace = (text: string) => text.replaceAll(/\s+/g, "");
 

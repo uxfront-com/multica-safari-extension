@@ -1,10 +1,11 @@
 import {
+	LOCAL,
 	commentOnArea,
 	commentOnText,
 	expect,
 	interceptAnswers,
-	LOCAL,
 	markedText,
+	quoteWithKey,
 	selectText,
 	test,
 } from "./extension.js";
@@ -35,7 +36,7 @@ test("edits, deletes, and lists what's left after a reload", async ({ extension,
 	await expect(items.nth(1)).toContainText("Too empty");
 	await expect(items.nth(1).getByRole("img")).toHaveJSProperty("width", 180);
 	expect((await markedText(page)).marks).toEqual(["2 for 1"]);
-	await expect(page.locator(".crop .number")).toHaveText("2");
+	await expect(page.locator("button.pin")).toHaveText(["1", "2"]);
 });
 
 test("Escape leaves a comment as it was, and keeps the sidebar open", async ({
@@ -49,6 +50,7 @@ test("Escape leaves a comment as it was, and keeps the sidebar open", async ({
 	await page.getByRole("button", { name: "Edit remark 1" }).click();
 	await page.keyboard.type(" or not");
 	await page.keyboard.press("Escape");
+	await page.getByRole("button", { name: "Discard" }).click();
 	const sidebar = page.getByRole("region", { name: "Remarks" });
 	await expect(sidebar.getByText("Wrong price", { exact: true })).toBeVisible();
 	await page.keyboard.press("Escape");
@@ -93,13 +95,13 @@ test("a save that ends on the app's next page leaves the comment open there", as
 	await extension.clickButton();
 	await interceptAnswers(page, "addRemark", { delay: 1500 });
 	await selectText(page, "#offer", "2 for 1");
-	await page.keyboard.press("Alt+KeyC");
+	await quoteWithKey(page);
 	await page.keyboard.type("On the first page");
 	await page.keyboard.press("Meta+Enter");
 	await page.evaluate(() => history.pushState({}, "", "/other"));
 	await expect(page.getByRole("textbox")).toHaveCount(0);
 	await selectText(page, "#offer", "until");
-	await page.keyboard.press("Alt+KeyC");
+	await quoteWithKey(page);
 	await page.keyboard.type("Half a comm");
 	await page.waitForTimeout(1500);
 	await expect(page.getByRole("textbox")).toHaveValue("Half a comm");

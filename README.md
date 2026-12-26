@@ -32,18 +32,23 @@ Review mode stays on when you reload the page or move to another page of the sam
 
 ## Review a page
 
-1. **Comment on text.** Select it, then click **Comment** beside it or press ⌥C. You can also right-click it and choose **Comment on this**, which turns review mode on if it's off.
-2. **Comment on an area.** Click **Comment on an area** and drag over it. The screenshot leaves out the toolbar and the marks. Esc cancels.
-3. **Look over your remarks.** **Remarks** lists the ones on this page. Each has the number it gets in the review. Click a quote or a screenshot to scroll to its place, and edit or delete any remark you haven't sent.
-4. **Send them.** Click **Send**, choose a workspace, a project and an agent, then send. One review holds your remarks from every page of the site, and a link opens the agent's chat in Multica.
+1. **Start comment mode.** Click **Comment** in the toolbar, or press C or ⌥C. An outline shows what a click would comment on, and the page itself doesn't react until you leave the mode.
+2. **Comment on anything.** Click a part of the page, like a button or an image. Drag over text to quote it, and drag from anywhere else to mark an area. With Shift held down, a drag always marks an area. Each remark gets a screenshot, without the toolbar and the marks.
+3. **Write your comment.** It opens beside what it's about, and the mode stays on for the next one. Text you haven't saved survives a reload or a move to another page, until you quit Safari. Esc closes the comment, and a second Esc leaves the mode.
+4. **Look over your remarks.** Each one has a numbered pin on the page. Click a pin to change or delete its remark. **Remarks**, or R, lists the ones on this page, with their screenshots. You can't change a remark you've sent. After you delete one, **Undo** or ⌘Z brings it back for 8 seconds.
+5. **Send them.** Click **Send**, choose a workspace, a project and an agent, then send. One review holds your remarks from every page of the site, and a link opens the agent's chat in Multica.
+
+You can also comment without the mode. Select text, then click **Comment** beside it or press C or ⌥C. Or right-click anything and choose **Comment on this**, which turns review mode on if it's off.
 
 The agent also gets each page's address and title, your browser and its version, the size of the window, its pixel ratio, and whether you use light or dark colors.
 
-Everything works from the keyboard too. ⌘↩ saves a comment, and Esc closes what's open. In the toolbar, the left and right arrow keys move between buttons. To draw an area, move the box with the arrow keys, size it with Shift and the arrow keys, and press Return. If Tab skips buttons, press ⌥Tab, or turn on **Press Tab to highlight each item on a webpage** in Safari's settings, under **Advanced**.
+Everything works from the keyboard too. In comment mode, the arrow keys choose an element: left and right for the ones beside it, down for what it holds and up for what holds it. Return comments on it. To mark an area, press Shift and an arrow key for a box, move it with the arrow keys, size it with Shift and the arrow keys, and press Return. ⌘↩ saves a comment. In the toolbar, the left and right arrow keys move between buttons. If Tab skips buttons, press ⌥Tab, or turn on **Press Tab to highlight each item on a webpage** in Safari's settings, under **Advanced**.
+
+C and R do nothing while you type in a field. If a site uses those letters for its own shortcuts, turn off **Letter shortcuts** at the end of the **Remarks** list. ⌥C keeps working.
 
 Some parts of a page are out of reach for now:
 
-- **Text in a frame or a web component** can't be selected for a comment. Comment on its area instead.
+- **What's inside a frame or a web component** can't be quoted or chosen on its own. A click there comments on all of it, and you can mark an area in it.
 - **A modal dialog** blocks the toolbar while it's open, as it blocks the rest of the page.
 - **An area inside a part that scrolls on its own** keeps its screenshot, but its mark doesn't follow that part.
 
@@ -51,7 +56,7 @@ Some parts of a page are out of reach for now:
 
 - **Your sign-in.** The extension's native part uses the sign-in the Multica app keeps in `~/.multica`. It can read that folder and can't write to it. The token never leaves the native part, except to Multica.
 - **The page.** Safari gives the extension access to a tab when you click its button, press its shortcut or choose **Comment on this**, and only while the tab stays on that site.
-- **Your remarks.** They stay in Safari on this Mac until you send them, with their screenshots, the titles of their pages, and the browser and window you made them in. One you delete is erased at your next change on that site, once 10 seconds have passed.
+- **Your remarks.** They stay in Safari on this Mac until you send them, with their screenshots, the titles of their pages, and the browser and window you made them in. A comment you haven't saved stays until you quit Safari. A remark you delete is erased at your next change on that site, once 10 seconds have passed.
 - **Your choices.** The extension remembers the workspace, project and agent you last sent to from each site.
 - **Remarks from before the update** that sends a whole site at once. They move to the new storage when the extension starts. The old copy stays until your first new review of that site is sent.
 
@@ -65,11 +70,12 @@ Some parts of a page are out of reach for now:
 The tests can't click Safari's own button, so a person checks these after a change. Install the extension first, then serve the test pages with `node test/pages/serve.mjs`. Press Ctrl+C to stop it.
 
 1. Turn review mode on and off, on an `https://` page and on `http://localhost:4319/article.html`.
-2. Draw an area on a scrolled page and compare the image.
-3. Open `http://localhost:4319/hostile.html`, turn review mode on and press **Try**. It reads `0 of 2 worked`, and `Review mode is on.` below it.
-4. Press ⌃⇧R twice on a page. Review mode turns on, then off.
-5. With review mode off, select some text, right-click it and choose **Comment on this**. Review mode turns on, and a comment on that text opens.
-6. Send a review with one text and one area remark, and open the link. This starts a real agent run.
+2. Start comment mode on a scrolled page, and mark an area. Compare the image in the **Remarks** list with the page.
+3. Open `http://localhost:4319/parts.html`, start comment mode and click **Add to cart**. The button still reads "Add to cart", and a comment opens beside it. Save it. A pin shows on the button, and the screenshot in the list has no pin or outline in it.
+4. Open `http://localhost:4319/hostile.html`, turn review mode on and press **Try**. It reads `0 of 2 worked`, and `Review mode is on.` below it.
+5. Press ⌃⇧R twice on a page. Review mode turns on, then off.
+6. With review mode off, select some text, right-click it and choose **Comment on this**. Review mode turns on, and a comment on that text opens.
+7. Send a review with one text, one element and one area remark, and open the link. This starts a real agent run.
 
 ## Contribute
 
