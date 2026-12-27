@@ -8,6 +8,7 @@ import Testing
     private let operations: [[String: Any]] = [
         ["op": "workspaces"],
         ["op": "targets", "workspaceId": ID.studio],
+        ["op": "labels", "workspaceId": ID.studio],
         ["op": "upload", "workspaceId": ID.studio, "name": "a.png", "pngBase64": "AAAA"],
         ["op": "createChat", "workspaceId": ID.studio, "projectId": ID.project, "agentId": ID.agent, "title": "Review"],
         ["op": "sendMessage", "workspaceId": ID.studio, "chatId": ID.chat, "submissionId": ID.submission, "content": "x", "attachmentIds": [String]()],
@@ -17,7 +18,7 @@ import Testing
     func noReplyHoldsTheToken(status: Int) async throws {
         // A server that repeats the token in its error is the worst case.
         let server = try await StubServer { request in
-            .json(status, #"{"error":"bad header: \#(request.headers["authorization"] ?? "")","id":"x","message_id":"x","projects":[]}"#)
+            .json(status, #"{"error":"bad header: \#(request.headers["authorization"] ?? "")","id":"x","message_id":"x","projects":[],"labels":[]}"#)
         }
         try fixture.signIn(to: server.address)
         for operation in operations {

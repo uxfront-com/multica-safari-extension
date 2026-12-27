@@ -2,6 +2,21 @@ import type { Area } from "../shared/messages.js";
 import { Failure } from "./failure.js";
 
 /**
+ * The largest screenshot, in bytes. WebKit refuses a message over 64 MiB between the extension's scripts, base64
+ * adds a third, and the rest of the remark needs some room.
+ */
+const LARGEST = 47 * 1024 * 1024;
+
+export function assertFits(bytes: number): void {
+	if (bytes > LARGEST) {
+		throw new Failure(
+			"picture_too_large",
+			"The screenshot is too large to send. Choose a smaller part of the page.",
+		);
+	}
+}
+
+/**
  * Turns an area in CSS pixels into one in the capture's own pixels, kept within the image.
  * The scale is the image's width over the page's visible width: 2 on a Retina display.
  */
@@ -39,6 +54,7 @@ export async function cropImage(
 	}
 	context.drawImage(image, -crop.x, -crop.y);
 	const png = await canvas.convertToBlob({ type: "image/png" });
+	assertFits(png.size);
 	return toBase64(new Uint8Array(await png.arrayBuffer()));
 }
 

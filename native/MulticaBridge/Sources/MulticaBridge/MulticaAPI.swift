@@ -27,6 +27,12 @@ struct MulticaAPI {
         try await get("api/agents", in: workspace)
     }
 
+    /// The labels made for issues. Multica also has some for agents and skills.
+    func issueLabels(in workspace: UUID) async throws -> [Label] {
+        let list: LabelList = try await get("api/labels", in: workspace)
+        return list.labels.filter { $0.resourceType == "issue" }
+    }
+
     func upload(_ png: Data, name: String, in workspace: UUID) async throws -> String {
         let boundary = "multica-review-\(UUID().uuidString)"
         // A quote or a line break would end the header's value early.
@@ -79,6 +85,19 @@ struct MulticaAPI {
         let name: String
     }
 
+    struct Label: Decodable {
+        let id: String
+        let name: String
+        let color: String
+        let resourceType: String
+
+        enum CodingKeys: String, CodingKey {
+            case id, name, color
+            case resourceType = "resource_type"
+        }
+    }
+
+    private struct LabelList: Decodable { let labels: [Label] }
     private struct ProjectList: Decodable { let projects: [Project] }
     private struct Created: Decodable { let id: String }
     private struct Refusal: Decodable { let error: String }

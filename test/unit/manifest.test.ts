@@ -12,6 +12,7 @@ test("asks for no access to every site", () => {
 	expect(manifest).not.toHaveProperty("content_scripts");
 	expect([...manifest.permissions].sort()).toEqual([
 		"activeTab",
+		"contextMenus",
 		"nativeMessaging",
 		"scripting",
 		"storage",

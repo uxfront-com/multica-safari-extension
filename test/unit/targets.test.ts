@@ -1,15 +1,14 @@
 import { expect, test } from "vitest";
 
-import { background, PAGE, QUOTE, TARGET } from "../support/background.js";
+import { background, DESTINATION, OTHER_PAGE, PAGE, TARGET, TEXT } from "../support/background.js";
 import { LAB, STUDIO, UNREACHABLE } from "../support/fake-multica.js";
 
-const OTHER_PAGE = "https://shop.example/checkout";
 const OTHER_SITE = "https://docs.example/";
 
 async function sent() {
 	const app = background();
-	await app.reviews.addText(PAGE, QUOTE);
-	await app.reviews.send(PAGE, TARGET);
+	await app.reviews.addRemark(PAGE, TEXT);
+	await app.reviews.send(PAGE, DESTINATION);
 	return app;
 }
 
@@ -31,9 +30,10 @@ test("a second site keeps its own choice", async () => {
 	const before = await targets.workspaces(OTHER_SITE);
 	expect(before.selected).toBeUndefined();
 
-	await reviews.addText(OTHER_SITE, QUOTE);
+	await reviews.addRemark(OTHER_SITE, TEXT);
 	await reviews.send(OTHER_SITE, {
 		agentId: "agent-2",
+		agentName: "Tester",
 		projectId: "project-2",
 		workspaceId: LAB.id,
 	});

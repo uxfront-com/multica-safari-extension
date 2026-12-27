@@ -1,10 +1,10 @@
 import {
+	LOCAL,
+	SECURE,
 	commentOnArea,
 	commentOnText,
 	expect,
-	LOCAL,
 	markedText,
-	SECURE,
 	serveSecurely,
 	test,
 } from "./extension.js";

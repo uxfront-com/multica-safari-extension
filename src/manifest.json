@@ -3,7 +3,20 @@
 	"name": "Multica Review",
 	"version": "0.1.0",
 	"description": "Review the page you're on and send your remarks to a Multica agent.",
-	"permissions": ["activeTab", "scripting", "storage", "unlimitedStorage", "nativeMessaging"],
+	"permissions": [
+		"activeTab",
+		"contextMenus",
+		"scripting",
+		"storage",
+		"unlimitedStorage",
+		"nativeMessaging"
+	],
 	"background": { "scripts": ["background.js"], "persistent": false },
-	"action": { "default_title": "Review this page" }
+	"action": { "default_title": "Review this page" },
+	"commands": {
+		"_execute_action": {
+			"suggested_key": { "default": "MacCtrl+Shift+R" },
+			"description": "Turn review mode on or off"
+		}
+	}
 }

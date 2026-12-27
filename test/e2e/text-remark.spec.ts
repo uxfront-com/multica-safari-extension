@@ -1,11 +1,12 @@
-import type { PageView } from "../../src/shared/messages.js";
+import type { SiteView } from "../../src/shared/messages.js";
 import {
+	LOCAL,
+	SECURE,
 	commentOnText,
 	expect,
 	interceptAnswers,
-	LOCAL,
 	markedText,
-	SECURE,
+	quoteWithKey,
 	selectText,
 	serveSecurely,
 	test,
@@ -22,7 +23,7 @@ for (const address of [LOCAL, SECURE]) {
 		await commentOnText(page, "2 for 1", "Wrong price");
 
 		expect(await markedText(page)).toEqual({ current: [], marks: ["2 for 1"] });
-		expect(await page.evaluate(() => toBackground<PageView>({ type: "page" }))).toMatchObject({
+		expect(await page.evaluate(() => toBackground<SiteView>({ type: "review" }))).toMatchObject({
 			value: {
 				address,
 				remarks: [
@@ -90,11 +91,11 @@ test("quotes several blocks on their own lines, without what's hidden", async ({
 			getSelection()?.selectAllChildren(many);
 		}
 	});
-	await page.keyboard.press("Alt+KeyC");
+	await quoteWithKey(page);
 	await page.getByRole("textbox", FIELD).fill("Reword");
 	await page.keyboard.press("Meta+Enter");
 	await expect(page.getByRole("button", { name: "Remarks 1" })).toBeFocused();
-	expect(await page.evaluate(() => toBackground<PageView>({ type: "page" }))).toMatchObject({
+	expect(await page.evaluate(() => toBackground<SiteView>({ type: "review" }))).toMatchObject({
 		value: { remarks: [{ quote: "One bold line\nTwo\nThree" }] },
 	});
 	expect((await markedText(page)).marks).toHaveLength(1);
@@ -120,7 +121,7 @@ test("marks the same place again when its words repeat, and follows a page that 
 			getSelection()?.setBaseAndExtent(text, 14, text, 18);
 		}
 	});
-	await page.keyboard.press("Alt+KeyC");
+	await quoteWithKey(page);
 	await page.getByRole("textbox", FIELD).fill("Second one");
 	await page.keyboard.press("Meta+Enter");
 	await page.getByRole("button", { name: "Remarks 1" }).click();
@@ -152,7 +153,7 @@ test("the words before a quote tell it from its twin", async ({ extension, page 
 			getSelection()?.setBaseAndExtent(text, 15, text, 19);
 		}
 	});
-	await page.keyboard.press("Alt+KeyC");
+	await quoteWithKey(page);
 	await page.keyboard.type("Not blue");
 	await page.keyboard.press("Meta+Enter");
 	// What follows the quote now follows its twin.
@@ -164,7 +165,10 @@ test("the words before a quote tell it from its twin", async ({ extension, page 
 		.toBe(5);
 });
 
-test("Escape closes the comment and keeps nothing", async ({ extension, page }) => {
+test("Escape asks before it closes a comment with text, and keeps nothing", async ({
+	extension,
+	page,
+}) => {
 	await page.goto(LOCAL);
 	await extension.clickButton();
 	await selectText(page, "#offer", "2 for 1");
@@ -173,6 +177,8 @@ test("Escape closes the comment and keeps nothing", async ({ extension, page }) 
 	expect((await markedText(page)).current).toEqual(["2 for 1"]);
 	await page.keyboard.type("Never mind");
 	await page.keyboard.press("Escape");
+	await expect(page.getByRole("button", { name: "Keep writing" })).toBeFocused();
+	await page.getByRole("button", { name: "Discard" }).click();
 	await expect(page.getByRole("textbox", FIELD)).toHaveCount(0);
 	await expect(page.getByRole("button", { name: "Remarks 0" })).toBeVisible();
 	expect(await markedText(page)).toEqual({ current: [], marks: [] });
@@ -182,7 +188,7 @@ test("an empty comment can't be saved", async ({ extension, page }) => {
 	await page.goto(LOCAL);
 	await extension.clickButton();
 	await selectText(page, "#offer", "2 for 1");
-	await page.keyboard.press("Alt+KeyC");
+	await quoteWithKey(page);
 	await page.keyboard.type("  ");
 	await expect(page.getByRole("button", { name: "Save" })).toBeDisabled();
 	await page.keyboard.press("Meta+Enter");
@@ -219,20 +225,22 @@ test("follows an app that changes its address without a reload", async ({ extens
 	await page.goto(LOCAL);
 	await extension.clickButton();
 	await commentOnText(page, "2 for 1", "Wrong price");
+	const pins = page.locator("button.pin");
+	await expect(pins).toHaveCount(1);
 	await page.evaluate(() => history.pushState({}, "", "/other.html"));
-	await expect(page.getByRole("button", { name: "Remarks 0" })).toBeVisible();
+	await expect(pins).toHaveCount(0);
 	await page.evaluate(() => history.back());
-	await expect(page.getByRole("button", { name: "Remarks 1" })).toBeVisible();
+	await expect(pins).toHaveCount(1);
 });
 
 test("says so when the page moves on under an open comment", async ({ extension, page }) => {
 	await page.goto(LOCAL);
 	await extension.clickButton();
 	await selectText(page, "#offer", "2 for 1");
-	await page.keyboard.press("Alt+KeyC");
+	await quoteWithKey(page);
 	await page.keyboard.type("Half wri");
 	await page.evaluate(() => history.pushState({}, "", "/other.html"));
-	await expect(page.getByText("The page changed, so the comment")).toBeVisible();
+	await expect(page.getByText("The page changed. The comment")).toBeVisible();
 	await expect(page.getByRole("textbox", FIELD)).toHaveCount(0);
 });
 
@@ -244,14 +252,14 @@ test("says so when the page moves on under an open edit", async ({ extension, pa
 	await page.getByRole("button", { name: "Edit remark 1" }).click();
 	await page.keyboard.type(" or not");
 	await page.evaluate(() => history.pushState({}, "", "/other.html"));
-	await expect(page.getByText("The page changed, so the comment")).toBeVisible();
+	await expect(page.getByText("The page changed. The comment")).toBeVisible();
 });
 
 test("a new fragment on the page keeps the open comment", async ({ extension, page }) => {
 	await page.goto(LOCAL);
 	await extension.clickButton();
 	await selectText(page, "#offer", "2 for 1");
-	await page.keyboard.press("Alt+KeyC");
+	await quoteWithKey(page);
 	await page.keyboard.type("Half wri");
 	await page.evaluate(() => {
 		location.hash = "offer";
@@ -263,9 +271,9 @@ test("a new fragment on the page keeps the open comment", async ({ extension, pa
 test("a comment that can't be saved stays open, and says why", async ({ extension, page }) => {
 	await page.goto(LOCAL);
 	await extension.clickButton();
-	await interceptAnswers(page, "addText", { failure: "There's no room left." });
+	await interceptAnswers(page, "addRemark", { failure: "There's no room left." });
 	await selectText(page, "#offer", "2 for 1");
-	await page.keyboard.press("Alt+KeyC");
+	await quoteWithKey(page);
 	await page.keyboard.type("Wrong price");
 	await page.keyboard.press("Meta+Enter");
 	await expect(page.getByText("There's no room left.")).toBeVisible();
@@ -289,7 +297,7 @@ test("opens beside the text: under it, or over it at the bottom of the screen", 
 		return { comment, text };
 	};
 	await selectText(page, "#offer", "2 for 1");
-	await page.keyboard.press("Alt+KeyC");
+	await quoteWithKey(page);
 	const under = await boxes();
 	expect(Math.abs(under.comment.y - (under.text.y + under.text.height) - 8)).toBeLessThan(2);
 	await page.keyboard.press("Escape");
@@ -298,7 +306,7 @@ test("opens beside the text: under it, or over it at the bottom of the screen", 
 		element.style.cssText = "position:fixed; bottom:90px";
 	});
 	await selectText(page, "#offer", "2 for 1");
-	await page.keyboard.press("Alt+KeyC");
+	await quoteWithKey(page);
 	const over = await boxes();
 	expect(Math.abs(over.text.y - (over.comment.y + over.comment.height) - 8)).toBeLessThan(2);
 });
@@ -307,7 +315,7 @@ test("a page's script can't close a comment with a made-up key", async ({ extens
 	await page.goto(LOCAL);
 	await extension.clickButton();
 	await selectText(page, "#offer", "2 for 1");
-	await page.keyboard.press("Alt+KeyC");
+	await quoteWithKey(page);
 	await page.locator("multica-review").evaluate((host) => {
 		host.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }));
 	});

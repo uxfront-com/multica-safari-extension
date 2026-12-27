@@ -1,6 +1,6 @@
 import type { Tabs } from "webextension-polyfill";
 
-import type { TurnedOff } from "../shared/messages.js";
+import type { PageMessage } from "../shared/messages.js";
 import { pageAddress, siteOf } from "./address.js";
 import { isString, readItem } from "./store.js";
 import type { StorageArea } from "./store.js";
@@ -9,7 +9,7 @@ interface Dependencies {
 	/** Holds the site each tab in review mode is on. Emptied when Safari quits, as the tabs' ids are. */
 	session: StorageArea;
 	inject: (tabId: number) => Promise<void>;
-	sendToTab: (tabId: number, message: TurnedOff) => Promise<void>;
+	sendToTab: (tabId: number, message: PageMessage) => Promise<void>;
 }
 
 const key = (tabId: number) => `tab:${tabId}`;
@@ -27,6 +27,17 @@ export function createReviewMode({ inject, sendToTab, session }: Dependencies) {
 		} catch {
 			// No script answers in a page that's still loading, and it has no toolbar to remove.
 		}
+	}
+
+	/** Turns review mode on, and says whether it could. A page that isn't on the web can't be reviewed. */
+	async function turnOn({ id, url }: Tabs.Tab): Promise<boolean> {
+		const address = pageAddress(url);
+		if (id === undefined || address === undefined) {
+			return false;
+		}
+		await inject(id);
+		await session.set({ [key(id)]: siteOf(address) });
+		return true;
 	}
 
 	return {
@@ -49,20 +60,19 @@ export function createReviewMode({ inject, sendToTab, session }: Dependencies) {
 			}
 		},
 
-		/** Safari's button turns review mode on, and off again. A page that isn't on the web can't be reviewed. */
-		async toggle({ id, url }: Tabs.Tab): Promise<void> {
-			const address = pageAddress(url);
-			if (id === undefined || address === undefined) {
-				return;
+		/** Safari's button and its shortcut turn review mode on, and off again. */
+		async toggle(tab: Tabs.Tab): Promise<void> {
+			const address = pageAddress(tab.url);
+			if (tab.id !== undefined && address !== undefined) {
+				if ((await siteOfTab(tab.id)) === siteOf(address)) {
+					await turnOff(tab.id);
+					return;
+				}
 			}
-			if ((await siteOfTab(id)) === siteOf(address)) {
-				await turnOff(id);
-				return;
-			}
-			await inject(id);
-			await session.set({ [key(id)]: siteOf(address) });
+			await turnOn(tab);
 		},
 
 		turnOff,
+		turnOn,
 	};
 }
