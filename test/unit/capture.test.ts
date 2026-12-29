@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { assertFits, cropArea } from "../../src/background/capture.js";
+import { assertFits, coverArea, cropArea } from "../../src/background/capture.js";
 
 const AREA = { height: 50, width: 100, x: 10, y: 20 };
 
@@ -30,6 +30,14 @@ test.each([
 
 test("refuses an area when the page has no width", () => {
 	expect(() => cropArea(AREA, 0, { height: 600, width: 800 })).toThrow("The area is empty");
+});
+
+test.each([
+	["wide", { height: 100, width: 400 }, { height: 100, width: 200, x: 0, y: 0 }],
+	["tall", { height: 400, width: 100 }, { height: 50, width: 100, x: 0, y: 175 }],
+	["small", { height: 10, width: 10 }, { height: 5, width: 10, x: 0, y: 2.5 }],
+])("fills a thumbnail with the left of a %s image", (_, image, area) => {
+	expect(coverArea(image, { height: 50, width: 100 })).toEqual(area);
 });
 
 test("refuses a screenshot that's too large to cross between the extension's scripts", () => {

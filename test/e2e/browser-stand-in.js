@@ -66,7 +66,7 @@ globalThis.installBackgroundBrowser = ({ isFull, stored }) => {
 		scripting: { executeScript: () => globalThis.injectContent() },
 		storage: { local, session: createArea() },
 		tabs: {
-			captureVisibleTab: (windowId) => globalThis.captureWindow(windowId),
+			captureVisibleTab: (windowId, options) => globalThis.captureWindow(windowId, options),
 			get: (tabId) => globalThis.getTab(tabId),
 			onRemoved,
 			onUpdated,

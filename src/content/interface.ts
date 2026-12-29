@@ -12,7 +12,7 @@ import { placeAside, placeUnder } from "./beside.js";
 import { createCommentMode, pageElementAt, placeBox } from "./comment-mode.js";
 import type { CommentMode } from "./comment-mode.js";
 import { createComments } from "./comments.js";
-import type { OpenComment, Picture } from "./comments.js";
+import type { OpenComment, Taken } from "./comments.js";
 import { button, element } from "./dom.js";
 import { describeElement } from "./element.js";
 import { takesText } from "./letter-keys.js";
@@ -44,6 +44,8 @@ import { createUndo } from "./undo.js";
 const CHECK_EVERY = 500;
 /** A remark that another page asked for waits this many checks, since an app can draw its page after it loads. */
 const WAITING_CHECKS = 10;
+/** After a search that didn't find everything, the next is this many checks later, since each reads the whole page. */
+const CHECKS_BETWEEN_SEARCHES = 4;
 /** Under this width, the panel is a sheet over the toolbar. */
 const WIDE = 700;
 /** A comment goes beside the pin of anything taller than this, since its other end would be far away. */
@@ -143,6 +145,8 @@ export function showInterface(request: Ask): Interface {
 	let current: string | undefined;
 	let href = location.href;
 	let contentChanged = false;
+	/** How many checks go by before what's lost is looked for again. */
+	let checksToSearch = 0;
 	let pageChanged = false;
 	let pointerIsDown = false;
 	/** Where the pointer moved to last, on the page or on the interface. */
@@ -399,7 +403,7 @@ export function showInterface(request: Ask): Interface {
 		}
 		view = next;
 		comments.leaveLostRemark();
-		textMarks.update(view.remarks.filter(onThisPage));
+		findRemarks();
 		showMarks();
 		panel.update(view);
 		sendPanel.update(view);
@@ -815,8 +819,11 @@ export function showInterface(request: Ask): Interface {
 		}
 	}
 
-	/** Captures a place without the interface or its marks. */
-	async function takePicture(place: Place): Promise<Picture> {
+	/**
+	 * Captures a place without the interface or its marks. They come back as soon as Safari has the window, and the
+	 * capture is cropped and encoded after.
+	 */
+	async function takePicture(place: Place): Promise<Taken> {
 		isCapturing = true;
 		typedAhead = "";
 		bringIntoView(place);
@@ -829,8 +836,8 @@ export function showInterface(request: Ask): Interface {
 			await nextFrame();
 			await nextFrame();
 			const { area, isPart } = pictureArea(place);
-			const pngBase64 = await ask("capture", { area, viewportWidth: innerWidth });
-			return { isPart, pngBase64 };
+			const { captureId } = await ask("capture", { area, viewportWidth: innerWidth });
+			return { area, captureId, isPart };
 		} finally {
 			if (!signal.aborted) {
 				textMarks.show();
@@ -1139,20 +1146,35 @@ export function showInterface(request: Ask): Interface {
 		}
 	}
 
+	/** Finds what this page's remarks are about, as the page is now. Only what's lost is looked for, and a quote among other words. */
+	function findRemarks() {
+		const here = view.remarks.filter(onThisPage);
+		textMarks.update(here);
+		pins.find(here);
+		checksToSearch = here.every(pins.isSure) ? 0 : CHECKS_BETWEEN_SEARCHES;
+	}
+
 	function findAgain() {
-		if (contentChanged) {
-			textMarks.update(view.remarks.filter(onThisPage));
+		checksToSearch = Math.max(0, checksToSearch - 1);
+		// A remark that this page was opened for doesn't wait.
+		if (contentChanged && (checksToSearch === 0 || arriving)) {
+			contentChanged = false;
+			// The panel says which remarks are still on the page.
+			pageChanged = true;
+			findRemarks();
 			const comment = comments.open();
 			if (comment?.place && isGone(comment.place)) {
 				comment.place = findPlace(comment.subject) ?? comment.place;
+				if (isGone(comment.place)) {
+					checksToSearch = CHECKS_BETWEEN_SEARCHES;
+				}
 			}
 			showMarks();
 		}
 		if (pageChanged) {
+			pageChanged = false;
 			panel.update(view);
 		}
-		contentChanged = false;
-		pageChanged = false;
 	}
 
 	const check = setInterval(() => {

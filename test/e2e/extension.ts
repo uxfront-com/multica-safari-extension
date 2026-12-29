@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 
 import { expect, test as base } from "@playwright/test";
 import type { BrowserContext, Locator, Page, Route } from "@playwright/test";
+import type { ExtensionTypes } from "webextension-polyfill";
 
 import type {
 	Area,
@@ -32,6 +33,10 @@ export class Extension {
 	readonly multica = new FakeMultica();
 	/** Whether the page's tab is the front one in its window. */
 	tabIsActive = true;
+	/** What Safari's captures come as. A PNG by default, so the tests can compare exact colors. */
+	captureType: "jpeg" | "png" = "png";
+	/** What the last capture was asked to come as. */
+	askedFormat: ExtensionTypes.ImageDetails | undefined;
 	/** The id that messages from the page's script carry. */
 	senderId = "extension";
 	/** Runs while Safari takes a capture. */
@@ -68,14 +73,20 @@ export class Extension {
 			extension.injections.push(injection);
 			return injection;
 		});
-		await background.exposeFunction("captureWindow", async (windowId?: number) => {
-			if (windowId !== WINDOW_ID) {
-				throw new Error("Captured another window");
-			}
-			await extension.duringCapture();
-			const image = await page.screenshot({ scale: "device" });
-			return `data:image/png;base64,${image.toString("base64")}`;
-		});
+		await background.exposeFunction(
+			"captureWindow",
+			async (windowId?: number, format?: ExtensionTypes.ImageDetails) => {
+				if (windowId !== WINDOW_ID) {
+					throw new Error("Captured another window");
+				}
+				extension.askedFormat = format;
+				await extension.duringCapture();
+				const type = extension.captureType;
+				const quality = type === "jpeg" ? { quality: 95 } : {};
+				const image = await page.screenshot({ scale: "device", type, ...quality });
+				return `data:image/${type};base64,${image.toString("base64")}`;
+			},
+		);
 		await background.exposeFunction("getTab", () => extension.tab());
 		await page.exposeFunction("toBackground", (message: Request) =>
 			background.evaluate(([received, sender]) => standIn.onMessage.emit(received, sender)[0], [
@@ -330,6 +341,24 @@ export async function boxOf(page: Page, selector: string) {
 		throw new Error(`${selector} isn't on the page`);
 	}
 	return box;
+}
+
+/** Captures a part of the window as the content script does, and gives its full picture in base64. */
+export async function capturePicture(page: Page, area: Area): Promise<string> {
+	const reply = await page.evaluate(async (part) => {
+		const taken = await toBackground<{ captureId: string }>({
+			area: part,
+			type: "capture",
+			viewportWidth: innerWidth,
+		});
+		return taken.ok
+			? toBackground<string>({ captureId: taken.value.captureId, type: "picture" })
+			: taken;
+	}, area);
+	if (!reply.ok) {
+		throw new Error(reply.message);
+	}
+	return reply.value;
 }
 
 /** Everything the site's review holds. */

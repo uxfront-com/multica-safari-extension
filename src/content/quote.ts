@@ -11,7 +11,7 @@ interface Piece {
 }
 
 /** The page's visible text without its white space, which changes with the layout and not the meaning. */
-interface PageText {
+export interface PageText {
 	text: string;
 	pieces: Array<Piece>;
 }
@@ -38,13 +38,8 @@ export function readPage(): PageText {
 			startsLine ||= node.nodeName.toLowerCase() === "br";
 			continue;
 		}
-		const text = withoutSpace(node.data);
+		const text = visibleText(node, range);
 		if (text === "") {
-			continue;
-		}
-		// Scripts, styles and hidden text have no boxes.
-		range.selectNodeContents(node);
-		if (range.getClientRects().length === 0) {
 			continue;
 		}
 		pieces.push({ node, start: length, startsLine });
@@ -53,6 +48,60 @@ export function readPage(): PageText {
 		startsLine = false;
 	}
 	return { pieces, text: texts.join("") };
+}
+
+/** What a node shows, without its white space. It moves the range it's given, since making many is slow. */
+function visibleText(node: Text, range: Range): string {
+	const text = withoutSpace(node.data);
+	if (text === "") {
+		return "";
+	}
+	range.selectNodeContents(node);
+	// Scripts, styles and hidden text have no boxes.
+	return range.getClientRects().length === 0 ? "" : text;
+}
+
+/** Whether the text on both sides of a range is what surrounded its quote. It reads no more of the page than that. */
+export function hasSurroundings(
+	{ endContainer, endOffset, startContainer, startOffset }: Range,
+	{ after, before }: Quote,
+): boolean {
+	if (!isText(startContainer) || !isText(endContainer)) {
+		return false;
+	}
+	const range = document.createRange();
+	let left = withoutSpace(startContainer.data.slice(0, startOffset));
+	let node = nodeBefore(startContainer);
+	for (; node && left.length < before.length; node = nodeBefore(node)) {
+		left = (isText(node) ? visibleText(node, range) : "") + left;
+	}
+	let right = withoutSpace(endContainer.data.slice(endOffset));
+	node = nodeAfter(endContainer);
+	for (; node && right.length < after.length; node = nodeAfter(node)) {
+		right += isText(node) ? visibleText(node, range) : "";
+	}
+	return left.endsWith(before) && right.startsWith(after);
+}
+
+/** The node that comes just before another in the page's order. What holds the node comes after what's in it. */
+function nodeBefore(node: Node): Node | null {
+	let before = node.previousSibling;
+	while (before?.lastChild) {
+		before = before.lastChild;
+	}
+	return before ?? node.parentNode;
+}
+
+/** The node that comes just after another in the page's order. */
+function nodeAfter(node: Node): Node | null {
+	if (node.firstChild) {
+		return node.firstChild;
+	}
+	let at: Node | null = node;
+	while (at && !at.nextSibling) {
+		at = at.parentNode;
+	}
+	return at?.nextSibling ?? null;
 }
 
 /** The visible text in a range, with what surrounds it, or `undefined` when it holds none. */

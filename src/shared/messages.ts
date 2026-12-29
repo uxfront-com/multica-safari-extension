@@ -116,12 +116,15 @@ export interface Option {
 	name: string;
 }
 
-/** A rectangle in CSS pixels. */
-export interface Area {
-	x: number;
-	y: number;
+export interface Size {
 	width: number;
 	height: number;
+}
+
+/** A rectangle in CSS pixels. */
+export interface Area extends Size {
+	x: number;
+	y: number;
 }
 
 /** Each request the content script can make, with what it carries and what comes back. */
@@ -147,10 +150,17 @@ export interface Requests {
 	restoreRemark: { input: { id: string }; output: SiteView };
 	/** A remark's screenshot, as base64. */
 	image: { input: { id: string }; output: string };
+	/** A remark's screenshot as the panel lists it, as base64. It's small, and made the first time it's asked for. */
+	thumbnail: { input: { id: string }; output: string };
 	/**
-	 * Captures an area as base64. It counts from the top left of what's on screen. Hide the interface first.
+	 * Captures an area, which counts from the top left of what's on screen. Hide the interface first: it can come
+	 * back with the answer. The tab's next capture replaces this one.
 	 */
-	capture: { input: { area: Area; viewportWidth: number }; output: string };
+	capture: { input: { area: Area; viewportWidth: number }; output: { captureId: string } };
+	/** A capture's area drawn at another size in pixels, as base64. Ask for it before `picture`. */
+	preview: { input: { captureId: string; size: Size }; output: string };
+	/** A capture's area at its full resolution, as base64. It's given once, and the capture is gone after it. */
+	picture: { input: { captureId: string }; output: string };
 	/** `selected` is the site's last choice, when it's still there. */
 	workspaces: { input: object; output: { workspaces: Array<Option>; selected?: string } };
 	targets: {

@@ -47,10 +47,10 @@ test("lists each remark with its comment and its quote or image", async ({ page 
 	await expect(items.nth(0)).toContainText("2 for 1");
 	await expect(items.nth(0)).toContainText("Wrong price");
 	await expect(items.nth(1)).toContainText("Too empty");
-	// Twice the area's size, since the tests' screen has 2 pixels for each CSS pixel.
+	// Twice the size it's shown at.
 	const image = items.nth(1).getByRole("img", { name: "Screenshot" });
-	await expect(image).toHaveJSProperty("width", 180);
-	await expect(image).toHaveJSProperty("height", 120);
+	await expect(image).toHaveJSProperty("width", 112);
+	await expect(image).toHaveJSProperty("height", 88);
 
 	await toggle.click();
 	await expect(page.getByRole("region", { name: "Remarks" })).toHaveCount(0);

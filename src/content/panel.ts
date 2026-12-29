@@ -193,7 +193,7 @@ export function createPanel(actions: Actions) {
 			for (const [index, remark] of remarks.entries()) {
 				let row = rows.get(remark.id);
 				if (!row) {
-					// Its screenshot can be large, so a row waits until someone looks.
+					// Its thumbnail may have to be made, so a row waits until someone looks.
 					if (panel.hidden) {
 						continue;
 					}
@@ -308,7 +308,7 @@ function createRow(first: Remark, actions: Actions) {
 			: button(
 					{ className: "thumbnail" },
 					showPicture,
-					screenshot(() => ask("image", { id }), failed),
+					screenshot(() => ask("thumbnail", { id }), failed),
 				);
 	function showPicture() {
 		// The focus comes back here once the picture closes.

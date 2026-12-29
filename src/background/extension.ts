@@ -11,7 +11,8 @@ import type {
 	Settings,
 } from "../shared/messages.js";
 import { pageAddress, siteOf } from "./address.js";
-import { cropImage } from "./capture.js";
+import { makeThumbnail } from "./capture.js";
+import { createCaptures } from "./captures.js";
 import { createEntryPoints } from "./entry-points.js";
 import { describeFailure, Failure } from "./failure.js";
 import { readLabels } from "./labels.js";
@@ -21,6 +22,12 @@ import { createReviewMode } from "./review-mode.js";
 import { createReviews } from "./reviews.js";
 import { createDrafts, createSelections, createStore } from "./store.js";
 import { createTargets } from "./targets.js";
+
+/**
+ * How Safari hands over a capture. It encodes a large window as a PNG 7 times slower, and the comment waits for it.
+ * What's saved and sent is a PNG.
+ */
+const CAPTURE_FORMAT = { format: "jpeg", quality: 95 } as const;
 
 interface Page {
 	address: string;
@@ -46,8 +53,10 @@ export function startBackground(browser: typeof Browser): void {
 	const callNative = createCallNative((application, message) =>
 		browser.runtime.sendNativeMessage(application, message),
 	);
+	const captures = createCaptures(() => crypto.randomUUID());
 	const reviews = createReviews({
 		callNative,
+		makeThumbnail,
 		newId: () => crypto.randomUUID(),
 		now: () => Date.now(),
 		store,
@@ -81,7 +90,8 @@ export function startBackground(browser: typeof Browser): void {
 	}
 
 	async function capture({ tab, tabId }: Page, area: Area, viewportWidth: number) {
-		const image = await browser.tabs.captureVisibleTab(tab.windowId, { format: "png" });
+		captures.drop(tabId);
+		const image = await browser.tabs.captureVisibleTab(tab.windowId, CAPTURE_FORMAT);
 		// Safari captures the window's front tab, which may have changed since the page asked.
 		const { active } = await browser.tabs.get(tabId);
 		if (!active) {
@@ -90,7 +100,7 @@ export function startBackground(browser: typeof Browser): void {
 				"Another tab came to the front. Go back to the page and draw the area again.",
 			);
 		}
-		return cropImage(image, area, viewportWidth);
+		return { captureId: captures.hold(tabId, image, area, viewportWidth) };
 	}
 
 	const handlers: Handlers = {
@@ -105,6 +115,8 @@ export function startBackground(browser: typeof Browser): void {
 		keepDraft: ({ address }, { draft }) => drafts.keepDraft(address, draft),
 		keepSelection: ({ tabId }, { id }) => selections.keepSelection(tabId, id),
 		labels: (_page, { workspaceId }) => readLabels(callNative, workspaceId),
+		picture: ({ tabId }, { captureId }) => captures.picture(tabId, captureId),
+		preview: ({ tabId }, { captureId, size }) => captures.preview(tabId, captureId, size),
 		restoreRemark: ({ address }, input) => reviews.restoreRemark(address, input),
 		retry: ({ address }) => reviews.send(address),
 		review: async ({ address }) => ({
@@ -120,6 +132,7 @@ export function startBackground(browser: typeof Browser): void {
 		startOver: ({ address }) => reviews.startOver(address),
 		takeSelection: ({ tabId }) => selections.takeSelection(tabId),
 		targets: ({ address }, { workspaceId }) => targets.targets(address, workspaceId),
+		thumbnail: ({ address }, input) => reviews.thumbnail(address, input),
 		turnOff: async ({ tabId }) => {
 			await reviewMode.turnOff(tabId);
 			return null;
@@ -155,6 +168,7 @@ export function startBackground(browser: typeof Browser): void {
 	});
 	void entryPoints.addItem();
 	browser.tabs.onRemoved.addListener((tabId) => {
+		captures.drop(tabId);
 		void reviewMode.forget(tabId);
 	});
 	browser.tabs.onUpdated.addListener((_tabId, change, tab) => {

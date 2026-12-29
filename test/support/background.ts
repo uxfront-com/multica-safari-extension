@@ -37,8 +37,15 @@ export const DRAWN: NewRemark = {
 	title: "Your cart",
 };
 
+/** Stands in for the browser's canvas, which Node doesn't have. */
+const fakeThumbnail = async (pngBase64: string) => `small ${pngBase64}`;
+
 /** The background's logic over a fake Multica. */
-export function background(storage: StorageArea = memoryStorage(), multica = new FakeMultica()) {
+export function background(
+	storage: StorageArea = memoryStorage(),
+	multica = new FakeMultica(),
+	makeThumbnail = fakeThumbnail,
+) {
 	/** The time, which a test moves on by itself. */
 	const clock = { now: 1_800_000_000_000 };
 	const store = createStore(storage);
@@ -48,12 +55,13 @@ export function background(storage: StorageArea = memoryStorage(), multica = new
 		multica,
 		reviews: createReviews({
 			callNative,
+			makeThumbnail,
 			newId: () => crypto.randomUUID(),
 			now: () => clock.now,
 			store,
 		}),
 		/** The same storage after Safari stopped the script and started it again. */
-		restart: () => background(storage, multica),
+		restart: () => background(storage, multica, makeThumbnail),
 		store,
 		targets: createTargets(store, callNative),
 	};
