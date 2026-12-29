@@ -1,5 +1,13 @@
 import { busyRemarks, openBusyPage } from "./busy-page.js";
-import { commentOnText, expect, LOCAL, markedText, test } from "./extension.js";
+import {
+	boxOf,
+	commentOnText,
+	expect,
+	LOCAL,
+	markedText,
+	startCommentMode,
+	test,
+} from "./extension.js";
 
 /** Counts each walk through the whole page, and each element whose visible text is read. */
 const COUNTER = `{
@@ -50,6 +58,25 @@ for (const [presence, limit] of [
 		});
 	});
 }
+
+test("looks less often for what an open comment was about", async ({ extension, page }) => {
+	await page.addInitScript({ content: COUNTER });
+	await openBusyPage(page);
+	await extension.clickButton();
+	await startCommentMode(page);
+	await page.locator("#p0").scrollIntoViewIfNeeded();
+	const { x, y } = await boxOf(page, "#p0");
+	await page.mouse.click(x + 5, y + 5);
+	await expect(page.getByRole("textbox", { name: "Comment on the element" })).toBeFocused();
+	await page.evaluate(() => document.querySelector("#p0")?.remove());
+	await page.waitForTimeout(1000);
+	await page.evaluate("Object.assign(counted, { reads: 0, walks: 0 })");
+	await page.waitForTimeout(4000);
+	// 8 checks at most, and a search on every fourth.
+	const counted = await page.evaluate<{ walks: number }>("counted");
+	expect(counted.walks).toBeGreaterThan(0);
+	expect(counted.walks).toBeLessThanOrEqual(3);
+});
 
 test("moves a mark to the copy of its words that shows", async ({ extension, page }) => {
 	await page.goto(LOCAL);

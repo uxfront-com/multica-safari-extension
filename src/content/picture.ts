@@ -20,12 +20,8 @@ export function createPictureView() {
 	const view = element("dialog", { ariaLabel: "Screenshot", className: "picture-view" });
 	const close = () => view.close();
 	view.append(button({}, close, "Close"), holder);
-	view.addEventListener("close", () => {
-		// The event comes a moment after, and another screenshot may be open by then.
-		if (!view.open) {
-			holder.replaceChildren();
-		}
-	});
+	// A whole window takes 68 MB, so its canvas goes when the view closes.
+	view.addEventListener("close", () => holder.replaceChildren());
 	return {
 		close,
 		element: view,

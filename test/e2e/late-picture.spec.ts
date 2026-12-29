@@ -63,6 +63,28 @@ test("a comment whose page is left during its save is kept for that page", async
 	await expect(page.getByRole("textbox", FIELD)).toHaveValue("Of the article");
 });
 
+test("a comment isn't saved on a page the app moved to as its picture came", async ({ page }) => {
+	await page.evaluate(() => {
+		const send = toBackground;
+		Object.assign(globalThis, {
+			toBackground: async (request: Parameters<typeof toBackground>[0]) => {
+				const answer = await send(request);
+				if (request.type === "picture") {
+					await new Promise((resolve) => {
+						setTimeout(resolve, 1000);
+					});
+					history.pushState({}, "", "/other");
+				}
+				return answer;
+			},
+		});
+	});
+	await openArea(page, "Of the article");
+	await page.keyboard.press("Meta+Enter");
+	await expect(notice(page)).toHaveText(/^The page changed\. The comment/);
+	expect(await saved(page)).toEqual([]);
+});
+
 test("a picture that fails says why, and the remark is saved without it", async ({ page }) => {
 	await interceptAnswers(page, "picture", { failure: "Too large." });
 	await openArea(page, "Still said");

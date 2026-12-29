@@ -92,15 +92,16 @@ test.describe("a comment on an area", () => {
 	] as const) {
 		test(`the wait for a ${name} area`, async ({ extension, page }) => {
 			test.setTimeout(120_000);
-			const image = await wholeWindow(page);
+			const images = await wholeWindow(page);
 			const background = page
 				.context()
 				.pages()
 				.find((each) => each !== page);
 			// Safari's own encoding is left out: the capture is there at once.
 			await background?.evaluate((ready) => {
-				browser.tabs.captureVisibleTab = async () => ready;
-			}, image);
+				browser.tabs.captureVisibleTab = async (_windowId, options) =>
+					ready[options?.format ?? "png"];
+			}, images);
 			await page.addInitScript({ content: WATCH });
 			await page.goto(LOCAL);
 			await page.evaluate(COUNT_UNANSWERED);

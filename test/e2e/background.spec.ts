@@ -130,6 +130,60 @@ test("gives a capture's picture once, and only the last capture's", async ({ ext
 	expect(await read(third)).toEqual(gone);
 });
 
+test("closes each image it decodes", async ({ extension, page }) => {
+	const background = page
+		.context()
+		.pages()
+		.find((each) => each !== page);
+	await background?.evaluate(`{
+		globalThis.images = { closed: 0, decoded: 0 };
+		const decode = createImageBitmap;
+		globalThis.createImageBitmap = (...given) => {
+			images.decoded += 1;
+			return decode(...given);
+		};
+		const { close } = ImageBitmap.prototype;
+		ImageBitmap.prototype.close = function () {
+			images.closed += 1;
+			close.call(this);
+		};
+	}`);
+	await page.goto(LOCAL);
+	await extension.clickButton();
+	const pngBase64 = await capturePicture(page, { height: 10, width: 10, x: 0, y: 0 });
+	await page.evaluate(
+		async ([request, image]) => {
+			const added = await toBackground<SiteView>({ ...request, pngBase64: image });
+			const [remark] = added.ok ? added.value.remarks : [];
+			await toBackground({ id: remark?.id ?? "", type: "thumbnail" });
+		},
+		[TEXT_REQUEST, pngBase64] as const,
+	);
+	expect(await background?.evaluate("images")).toEqual({ closed: 2, decoded: 2 });
+});
+
+test("says that a capture can't be read, and holds up nothing after it", async ({
+	extension,
+	page,
+}) => {
+	await page.goto(LOCAL);
+	await extension.clickButton();
+	const area = { height: 10, width: 10, x: 0, y: 0 };
+	const background = page
+		.context()
+		.pages()
+		.find((each) => each !== page);
+	await background?.evaluate(() => {
+		const { captureVisibleTab } = browser.tabs;
+		browser.tabs.captureVisibleTab = async () => {
+			browser.tabs.captureVisibleTab = captureVisibleTab;
+			return "data:image/jpeg;base64,AAAA";
+		};
+	});
+	await expect(capturePicture(page, area)).rejects.toThrow(/\S/);
+	expect(await capturePicture(page, area)).toMatch(/^iVBORw0KGgo/);
+});
+
 test("captures a whole screen of detail", async ({ extension, page }) => {
 	await page.goto(LOCAL);
 	await extension.clickButton();
