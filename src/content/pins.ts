@@ -1,7 +1,7 @@
 import type { Remark, Subject } from "../shared/messages.js";
 import { clamp } from "./comment-mode.js";
 import { button, element } from "./dom.js";
-import { findElement } from "./element.js";
+import { findElement, findElements } from "./element.js";
 import { isEmpty, overlapOf, uncutBoxOf, windowBox } from "./place.js";
 import type { Place } from "./place.js";
 import { findQuote, readPage } from "./quote.js";
@@ -50,6 +50,8 @@ export function createPins(textMarks: TextMarks, covers: () => Covers, open: (id
 	const fresh = element("span", { ariaHidden: "true", className: "pin current", hidden: true });
 	let shown: Array<NumberedRemark> = [];
 	let added: NewPin | undefined;
+
+	const hasElement = (id: string) => elements.get(id)?.isConnected === true;
 
 	/** Where a remark's subject is, when the page still has it. */
 	function placeOf(remark: Remark): Place | undefined {
@@ -111,20 +113,23 @@ export function createPins(textMarks: TextMarks, covers: () => Covers, open: (id
 			pin.focus();
 			return true;
 		},
-		/** Looks for the elements again, after the page changed what it holds. */
-		find() {
-			for (const { remark } of shown) {
-				if (remark.kind !== "element" || elements.get(remark.id)?.isConnected) {
-					continue;
-				}
-				const found = findElement(remark);
-				if (found) {
-					elements.set(remark.id, found);
-				} else {
-					elements.delete(remark.id);
+		/** Looks for the elements the page doesn't have any more, or never had. */
+		find(remarks: ReadonlyArray<Remark>) {
+			const lost = remarks.flatMap((remark) =>
+				remark.kind === "element" && !hasElement(remark.id) ? [remark] : [],
+			);
+			for (const [index, found] of findElements(lost).entries()) {
+				const id = lost[index]?.id;
+				if (id !== undefined && found) {
+					elements.set(id, found);
+				} else if (id !== undefined) {
+					elements.delete(id);
 				}
 			}
 		},
+		/** Whether what a remark is about is on the page, also when it's hidden. */
+		has: ({ id, kind }: Remark) =>
+			kind === "area" || (kind === "text" ? textMarks.rangeOf(id) !== undefined : hasElement(id)),
 		/** Ties a remark that was just made to its own element, which may look like others. */
 		know(id: string, known: Element) {
 			elements.set(id, known);
@@ -166,7 +171,6 @@ export function createPins(textMarks: TextMarks, covers: () => Covers, open: (id
 			fresh.textContent = next ? String(next.number) : "";
 			box.append(fresh);
 			box.hidden = remarks.length === 0 && !next;
-			this.find();
 			place();
 		},
 	};

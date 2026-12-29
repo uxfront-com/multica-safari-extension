@@ -9,12 +9,16 @@ import {
 	startCommentMode,
 	test,
 } from "./extension.js";
-import { pixelsOf } from "./pixels.js";
+import { farthestFrom, JPEG_SHIFT, pixelsOf } from "./pixels.js";
 
 const SCROLLED = 260;
 
-for (const scale of [1, 2]) {
-	test.describe(`at a pixel ratio of ${scale}`, () => {
+for (const [scale, type] of [
+	[1, "png"],
+	[2, "png"],
+	[2, "jpeg"],
+] as const) {
+	test.describe(`at a pixel ratio of ${scale}, from a ${type}`, () => {
 		test.use({ deviceScaleFactor: scale });
 
 		for (const scrolled of [0, SCROLLED]) {
@@ -22,6 +26,7 @@ for (const scale of [1, 2]) {
 				extension,
 				page,
 			}) => {
+				extension.captureType = type;
 				await page.goto(PARTS);
 				await page.evaluate((top) => scrollTo(0, top), scrolled);
 				await extension.clickButton();
@@ -58,7 +63,9 @@ for (const scale of [1, 2]) {
 						id,
 					);
 					const { colors, height, width } = await pixelsOf(page, reply.ok ? reply.value : "");
-					expect(colors).toEqual(["255,0,0"]);
+					expect(farthestFrom([255, 0, 0], colors)).toBeLessThanOrEqual(
+						type === "jpeg" ? JPEG_SHIFT : 0,
+					);
 					sizes.push([width / scale, height / scale]);
 				}
 				// An element and a quote have a margin of 16 pixels. An area is what was drawn.

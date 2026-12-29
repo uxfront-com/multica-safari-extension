@@ -1,5 +1,5 @@
 import type { SiteView } from "../../src/shared/messages.js";
-import { TEXT_REQUEST, expect, test } from "./extension.js";
+import { TEXT_REQUEST, capturePicture, expect, test } from "./extension.js";
 import { pixelsOf } from "./pixels.js";
 
 const LOCAL = "http://localhost:4319/article.html";
@@ -18,17 +18,7 @@ for (const scale of [1, 2]) {
 				scrollTo(0, 500);
 			});
 			await extension.clickButton();
-			const image = await page.evaluate(async () => {
-				const reply = await toBackground<string>({
-					area: { height: 80, width: 120, x: 40, y: 400 },
-					type: "capture",
-					viewportWidth: innerWidth,
-				});
-				if (!reply.ok) {
-					throw new Error(reply.message);
-				}
-				return reply.value;
-			});
+			const image = await capturePicture(page, { height: 80, width: 120, x: 40, y: 400 });
 			expect(await pixelsOf(page, image)).toEqual({
 				colors: ["255,0,0"],
 				height: 80 * scale,
@@ -96,10 +86,54 @@ test("refuses a capture once another tab came to the front", async ({ extension,
 	expect(reply).toMatchObject({ code: "tab_changed", ok: false });
 });
 
+test("asks Safari for a JPEG, which it encodes faster, and gives a PNG", async ({
+	extension,
+	page,
+}) => {
+	extension.captureType = "jpeg";
+	await page.goto(LOCAL);
+	const image = await capturePicture(page, { height: 10, width: 10, x: 0, y: 0 });
+	expect(extension.askedFormat).toEqual({ format: "jpeg", quality: 95 });
+	expect(image).toMatch(/^iVBORw0KGgo/);
+});
+
+test("gives a capture's picture once, and only the last capture's", async ({ extension, page }) => {
+	await page.goto(LOCAL);
+	const capture = async () => {
+		const reply = await page.evaluate(() =>
+			toBackground<{ captureId: string }>({
+				area: { height: 10, width: 10, x: 0, y: 0 },
+				type: "capture",
+				viewportWidth: innerWidth,
+			}),
+		);
+		return reply.ok ? reply.value.captureId : "";
+	};
+	const read = (captureId: string) =>
+		page.evaluate(async (id) => {
+			const size = { height: 5, width: 5 };
+			const replies = [
+				await toBackground({ captureId: id, size, type: "preview" }),
+				await toBackground({ captureId: id, type: "picture" }),
+			];
+			return replies.map((reply) => (reply.ok ? "read" : reply.code));
+		}, captureId);
+	const gone = ["capture_failed", "capture_failed"];
+	const first = await capture();
+	const second = await capture();
+	expect(await read(first)).toEqual(gone);
+	expect(await read(second)).toEqual(["read", "read"]);
+	expect(await read(second)).toEqual(gone);
+
+	const third = await capture();
+	await extension.reportClosed();
+	expect(await read(third)).toEqual(gone);
+});
+
 test("captures a whole screen of detail", async ({ extension, page }) => {
 	await page.goto(LOCAL);
 	await extension.clickButton();
-	const length = await page.evaluate(async () => {
+	await page.evaluate(() => {
 		const canvas = document.createElement("canvas");
 		canvas.width = innerWidth;
 		canvas.height = innerHeight;
@@ -112,13 +146,9 @@ test("captures a whole screen of detail", async ({ extension, page }) => {
 		}
 		context?.putImageData(noise, 0, 0);
 		document.body.append(canvas);
-		const reply = await toBackground<string>({
-			area: { height: innerHeight, width: innerWidth, x: 0, y: 0 },
-			type: "capture",
-			viewportWidth: innerWidth,
-		});
-		return reply.ok ? reply.value.length : reply.message;
 	});
+	const { height, width } = page.viewportSize() ?? { height: 0, width: 0 };
+	const { length } = await capturePicture(page, { height, width, x: 0, y: 0 });
 	expect(length).toBeGreaterThan(1_000_000);
 });
 

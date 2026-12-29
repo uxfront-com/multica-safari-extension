@@ -1,4 +1,4 @@
-import type { Area } from "../shared/messages.js";
+import type { Area, Size } from "../shared/messages.js";
 import { Failure } from "./failure.js";
 
 /**
@@ -6,6 +6,9 @@ import { Failure } from "./failure.js";
  * adds a third, and the rest of the remark needs some room.
  */
 const LARGEST = 47 * 1024 * 1024;
+
+/** Twice the size the panel shows a screenshot at, for a display with 2 pixels for each CSS pixel. */
+const THUMBNAIL: Size = { height: 88, width: 112 };
 
 export function assertFits(bytes: number): void {
 	if (bytes > LARGEST) {
@@ -38,24 +41,52 @@ export function cropArea(
 	return { height, width, x, y };
 }
 
-/** Crops a capture, given as a `data:` URL, and returns the area as a PNG in base64. */
-export async function cropImage(
-	dataUrl: string,
-	area: Area,
-	viewportWidth: number,
-): Promise<string> {
-	const capture = await fetch(dataUrl);
-	const image = await createImageBitmap(await capture.blob());
-	const crop = cropArea(area, viewportWidth, image);
-	const canvas = new OffscreenCanvas(crop.width, crop.height);
+/** The left part of an image that fills a size without stretching, as the panel shows a screenshot. */
+export function coverArea(image: Size, size: Size): Area {
+	const scale = Math.max(size.width / image.width, size.height / image.height);
+	const width = size.width / scale;
+	const height = size.height / scale;
+	return { height, width, x: 0, y: (image.height - height) / 2 };
+}
+
+/** Decodes an image, given as a `data:` URL. Close it once it's drawn, since a whole window takes 68 MB. */
+export async function decodeImage(dataUrl: string): Promise<ImageBitmap> {
+	const response = await fetch(dataUrl);
+	return createImageBitmap(await response.blob());
+}
+
+/** Draws a part of an image at a size, and returns it as a PNG in base64. It's done with the image at once. */
+export async function drawPart(image: ImageBitmap, part: Area, size: Size): Promise<string> {
+	const canvas = new OffscreenCanvas(size.width, size.height);
 	const context = canvas.getContext("2d");
 	if (!context) {
-		throw new Failure("capture_failed", "Safari couldn't crop the screenshot.");
+		throw new Failure("capture_failed", "Safari couldn't draw the screenshot.");
 	}
-	context.drawImage(image, -crop.x, -crop.y);
+	context.imageSmoothingQuality = "high";
+	context.drawImage(
+		image,
+		part.x,
+		part.y,
+		part.width,
+		part.height,
+		0,
+		0,
+		canvas.width,
+		canvas.height,
+	);
 	const png = await canvas.convertToBlob({ type: "image/png" });
 	assertFits(png.size);
 	return toBase64(new Uint8Array(await png.arrayBuffer()));
+}
+
+/** Makes the panel's small picture of a screenshot. Both are PNGs in base64. */
+export async function makeThumbnail(pngBase64: string): Promise<string> {
+	const image = await decodeImage(`data:image/png;base64,${pngBase64}`);
+	try {
+		return await drawPart(image, coverArea(image, THUMBNAIL), THUMBNAIL);
+	} finally {
+		image.close();
+	}
 }
 
 function toBase64(bytes: Uint8Array): string {

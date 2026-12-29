@@ -1,4 +1,4 @@
-import type { Draft, Remark, Requests, SiteView, Subject } from "../shared/messages.js";
+import type { Area, Draft, Remark, Requests, SiteView, Size, Subject } from "../shared/messages.js";
 import { reasonOf } from "./ask.js";
 import type { Ask } from "./ask.js";
 import { createComposer } from "./composer.js";
@@ -7,13 +7,16 @@ import { element } from "./dom.js";
 import { nameOf } from "./element.js";
 import { readEnvironment } from "./environment.js";
 import { LOCKED } from "./panel.js";
-import { readyScreenshot } from "./picture.js";
+import { screenshot } from "./picture.js";
 import { findPlace } from "./pins.js";
 import { bringIntoView } from "./place.js";
 import type { Place } from "./place.js";
 
 /** How many checks unsaved text waits for its subject, since an app can draw its page after it loads. */
 const WAITING_CHECKS = 10;
+
+/** The largest screenshot in a comment, in pixels: twice the size it's shown at, for a Retina display. */
+const LARGEST_PREVIEW: Size = { height: 320, width: 680 };
 
 const GONE = "What this was about is no longer on the page.";
 const NEW_AGAIN = "The remark you were editing can't change any more, so this saves as a new one.";
@@ -24,11 +27,17 @@ const LABELS: Record<Subject["kind"], string> = {
 	text: "Comment on the selected text",
 };
 
-export interface Picture {
-	pngBase64: string;
+/** A capture that Safari has taken, and the extension hasn't encoded yet. */
+export interface Taken {
+	/** What it shows of the window. */
+	area: Area;
+	captureId: string;
 	/** Whether it leaves out some of its subject. */
 	isPart: boolean;
 }
+
+/** A new remark's screenshot as it's saved, or why it has none. */
+type Picture = Pick<Requests["addRemark"]["input"], "isPart" | "pngBase64"> & { problem?: unknown };
 
 /** The comment that's open. */
 export interface OpenComment {
@@ -59,7 +68,7 @@ interface Actions {
 	placeOf: (remark: Remark) => Place | undefined;
 	/** Ties a remark that was just made to the element it was made on. */
 	made: (id: string, place: Place | undefined) => void;
-	takePicture: (place: Place) => Promise<Picture>;
+	takePicture: (place: Place) => Promise<Taken>;
 	/** What was typed while the picture was taken. */
 	typedAhead: () => string;
 	/** A remark was deleted, and can be put back for a while. */
@@ -187,6 +196,19 @@ export function createComments(actions: Actions) {
 		return true;
 	}
 
+	/** Reads a capture's full picture, after its preview, since the extension draws one at a time. */
+	async function readPicture({ captureId, isPart }: Taken, preview: Promise<string> | undefined) {
+		// The canvas that shows the preview tells when it can't be read.
+		await preview?.catch(() => {});
+		return ask("picture", { captureId }).then(
+			(pngBase64): Picture => ({ isPart, pngBase64 }),
+			(error: unknown): Picture => ({ problem: error }),
+		);
+	}
+
+	const tellNoScreenshot = (problem: unknown) =>
+		fail(`This remark has no screenshot. ${reasonOf(problem)}`);
+
 	/** Takes a picture of what a new comment is about, then opens the comment beside it. */
 	async function start(
 		subject: Subject,
@@ -196,12 +218,12 @@ export function createComments(actions: Actions) {
 		close();
 		const { address } = view();
 		const environment = readEnvironment();
-		let picture: Picture | undefined;
+		let taken: Taken | undefined;
 		let problem: unknown;
 		if (place) {
 			isStarting = true;
 			try {
-				picture = await actions.takePicture(place);
+				taken = await actions.takePicture(place);
 			} catch (error) {
 				problem = error;
 			}
@@ -210,15 +232,19 @@ export function createComments(actions: Actions) {
 		if (isEnded || view().address !== address) {
 			return;
 		}
-		const remark = { environment, subject, ...picture };
+		const preview =
+			taken && subject.kind === "area"
+				? readPreview(taken.captureId, previewSize(taken.area))
+				: undefined;
+		const picture = taken ? readPicture(taken, preview?.image) : Promise.resolve<Picture>({});
 		const notes = [place ? undefined : GONE, note].filter((each) => each !== undefined);
 		const mine: OpenComment = {
 			composer: createComposer({
 				close: () => finish(mine, "cancelled"),
 				label: LABELS[subject.kind],
 				note: notes.join(" "),
-				save: (comment) => saveNew(mine, { ...remark, comment }),
-				subject: subjectView(subject, picture, fail),
+				save: (comment) => saveNew(mine, { comment, environment, subject }, picture),
+				subject: preview?.canvas ?? subjectView(subject),
 				typed,
 				written: written + actions.typedAhead(),
 			}),
@@ -233,13 +259,39 @@ export function createComments(actions: Actions) {
 			keepText();
 		}
 		if (problem !== undefined) {
-			fail(`This remark has no screenshot. ${reasonOf(problem)}`);
+			tellNoScreenshot(problem);
+		}
+		const { problem: unread } = await picture;
+		if (unread !== undefined && open === mine) {
+			tellNoScreenshot(unread);
 		}
 	}
 
-	async function saveNew(mine: OpenComment, remark: Omit<Requests["addRemark"]["input"], "title">) {
-		await saving(mine, remark.comment, async () => {
-			const next = await ask("addRemark", { ...remark, title: document.title });
+	/** Shows a capture's area in a comment. It has its size before it's drawn, so Save stays in place. */
+	function readPreview(captureId: string, size: Size) {
+		const image = ask("preview", { captureId, size });
+		return { canvas: screenshot(() => image, fail, size), image };
+	}
+
+	async function saveNew(
+		mine: OpenComment,
+		remark: Pick<Requests["addRemark"]["input"], "comment" | "environment" | "subject">,
+		reading: Promise<Picture>,
+	) {
+		const { problem, ...picture } = await reading;
+		// It was discarded meanwhile, or the page moved on and keeps the text for when it's back.
+		if (open !== mine || actions.hasMoved()) {
+			return;
+		}
+		// What was typed meanwhile counts too.
+		const comment = mine.composer.text().trim() || remark.comment;
+		await saving(mine, comment, async () => {
+			const next = await ask("addRemark", {
+				...remark,
+				...picture,
+				comment,
+				title: document.title,
+			});
 			if (open !== mine) {
 				// The page moved on during the save, and a comment on the new page may be open.
 				changed(next);
@@ -253,6 +305,10 @@ export function createComments(actions: Actions) {
 			changed(next);
 			announce(`Remark ${next.remarks.length} saved`);
 			focusAfter("saved", mine);
+			if (problem !== undefined) {
+				// Saving took the first notice away.
+				tellNoScreenshot(problem);
+			}
 		});
 	}
 
@@ -299,7 +355,7 @@ export function createComments(actions: Actions) {
 				remove: () => remove(id),
 				save: (comment) => saveEdit(mine, { comment, id }),
 				// Its row shows what it's about already.
-				subject: isInRow ? undefined : subjectView(remark, undefined, fail),
+				subject: isInRow ? undefined : subjectView(remark),
 				typed,
 				written,
 			}),
@@ -387,17 +443,21 @@ export function createComments(actions: Actions) {
 	};
 }
 
-/** Shows what a comment is about. */
-function subjectView(
-	subject: Subject,
-	picture: Picture | undefined,
-	failed: (error: unknown) => void,
-): HTMLElement {
+/** The size of an area's picture in a comment: its own pixels, or as many as fit. */
+function previewSize({ height, width }: Size): Size {
+	const scale = Math.min(
+		devicePixelRatio,
+		LARGEST_PREVIEW.width / width,
+		LARGEST_PREVIEW.height / height,
+	);
+	const scaled = (length: number) => Math.max(1, Math.round(length * scale));
+	return { height: scaled(height), width: scaled(width) };
+}
+
+/** Shows what a comment is about, in words. */
+function subjectView(subject: Subject): HTMLElement {
 	if (subject.kind === "text") {
 		return element("blockquote", {}, subject.quote);
-	}
-	if (subject.kind === "area" && picture) {
-		return readyScreenshot(picture.pngBase64, failed);
 	}
 	const name = subject.kind === "area" ? "An area of the page" : nameOf(subject);
 	return element("p", { className: "about" }, name);

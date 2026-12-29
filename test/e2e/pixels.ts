@@ -20,6 +20,21 @@ export function pixelsOf(page: Page, pngBase64: string) {
 	}, pngBase64);
 }
 
+/** What a JPEG at quality 95 may change in a color. Any part of the interface or a mark is much farther off. */
+export const JPEG_SHIFT = 4;
+
+/** How far the color that differs most is from the expected one, in the channel that differs most. */
+export function farthestFrom(
+	expected: readonly [number, number, number],
+	colors: Array<string>,
+): number {
+	const distances = colors.map((color) => {
+		const channels = color.split(",").map(Number);
+		return Math.max(...expected.map((value, at) => Math.abs(value - (channels[at] ?? 0))));
+	});
+	return Math.max(...distances);
+}
+
 /** Whether the page shows a text mark, since a highlight can be listed and not painted. */
 export async function showsMark(page: Page): Promise<boolean> {
 	const clip = await page.evaluate(() => {

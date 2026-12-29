@@ -33,7 +33,7 @@ test("edits, deletes, and lists what's left after a reload", async ({ extension,
 	await expect(items).toHaveCount(2);
 	await expect(items.nth(0)).toContainText("It's 3 for 2 now");
 	await expect(items.nth(1)).toContainText("Too empty");
-	await expect(items.nth(1).getByRole("img")).toHaveJSProperty("width", 180);
+	await expect(items.nth(1).getByRole("img")).toHaveJSProperty("width", 112);
 	expect((await markedText(page)).marks).toEqual(["2 for 1"]);
 	await expect(page.locator("button.pin")).toHaveText(["1", "2"]);
 });

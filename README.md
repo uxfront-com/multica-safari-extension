@@ -87,7 +87,7 @@ Some parts of a page are out of reach for now:
 
 - **Your sign-in.** The extension's native part uses the sign-in the Multica app keeps in `~/.multica`. It can read that folder and can't write to it. The token never leaves the native part, except to Multica.
 - **The page.** Safari gives the extension access to a tab when you click its button, press its shortcut or choose **Comment on this**, and only while the tab stays on that site.
-- **Your remarks.** They stay in Safari on this Mac until you send them, with their screenshots, the titles of their pages, and the browser and window you made them in. A comment you haven't saved stays until you quit Safari. A remark you delete is erased at your next change on that site, once 10 seconds have passed.
+- **Your remarks.** They stay in Safari on this Mac until you send them, with their screenshots and small copies of those for the panel, the titles of their pages, and the browser and window you made them in. A comment you haven't saved stays until you quit Safari. A remark you delete is erased at your next change on that site, once 10 seconds have passed.
 - **Your choices.** For each site, the extension remembers the workspace, project and agent you last chose, the labels of your next review, and where the panel and the toolbar are.
 - **Remarks from before the update** that sends a whole site at once. They move to the new storage when the extension starts. The old copy stays until your first new review of that site is sent.
 
@@ -115,6 +115,33 @@ The tests can't click Safari's own button, so a person checks these after a chan
 6. With review mode off, select some text, right-click it and choose **Comment on this**. Review mode turns on, and a comment on that text opens.
 7. Open the panel, move it to the other side and reload. It's still there, and so are the pins.
 8. In a large window, start comment mode and drag with Shift held down from one corner of the window to the opposite one, so the area takes in the whole window. Add one text and one element remark. Click **Change**, choose a label, then send and open the link. All three screenshots are in the chat, and the message names the label. This starts a real agent run.
+
+### Measure speed and memory
+
+After a change to the pictures, the panel or the pins, measure these too. Use a window as large as your display, since that's the slowest case.
+
+1. Open `http://localhost:4319/article.html`, turn review mode on, mark the whole window as an area and save it.
+2. In Safari's **Develop** menu, under **Web Extension Background Content**, open Multica Review. Run this in its console, then reload the page. The panel lists 30 remarks, each with the same screenshot.
+
+   ```js
+   const key = "site:http://localhost:4319";
+   const { [key]: site } = await browser.storage.local.get(key);
+   const last = site.remarks.at(-1);
+   const from = "image:" + last.id;
+   const { [from]: image } = await browser.storage.local.get(from);
+   for (let copy = 1; copy < 30; copy += 1) {
+   	const id = crypto.randomUUID();
+   	site.remarks.push({ ...last, id });
+   	await browser.storage.local.set({ ["image:" + id]: image });
+   }
+   await browser.storage.local.set({ [key]: site });
+   ```
+
+3. **Speed.** Record the screen while you mark 10 areas, some small and some of the whole window. From letting go to a comment box you can type in takes 500 ms at most, as the median. The screenshot shows in it within 1 second.
+4. **Stability.** Review with the panel open for 20 minutes. Safari doesn't crash, reload the page or say that it uses significant memory.
+5. **Memory.** Leave the page alone for 30 seconds. In Activity Monitor, find the process ids of the page and of the extension, and run `footprint -p <pid>` for each. Turn review mode off, reload, and run it for the page again. The first two together are 500 MB at most over the last one.
+
+For the times in the test browser, without Safari's own encoding, run `MEASURE=1 pnpm test:e2e measure --workers=1`. They change with the Mac's load, so take the ones before and after a change close together.
 
 ## Contribute
 

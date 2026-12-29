@@ -17,6 +17,8 @@ import type {
 interface Dependencies {
 	store: Store;
 	callNative: CallNative;
+	/** Makes the panel's small picture of a screenshot. Both are PNGs in base64. */
+	makeThumbnail: (pngBase64: string) => Promise<string>;
 	newId: () => string;
 	/** The time in milliseconds. */
 	now: () => number;
@@ -54,7 +56,7 @@ const KEPT_DELETED = 10_000;
 const LONGEST_TITLE = 300;
 
 /** The remarks of each site, and how they're sent. */
-export function createReviews({ callNative, newId, now, store }: Dependencies) {
+export function createReviews({ callNative, makeThumbnail, newId, now, store }: Dependencies) {
 	/** The remarks of each send under way, by site. */
 	const sending = new Map<string, Array<string>>();
 
@@ -265,6 +267,25 @@ export function createReviews({ callNative, newId, now, store }: Dependencies) {
 		}
 	}
 
+	async function image({ id }: { id: string }): Promise<string> {
+		const pngBase64 = await store.image(id);
+		if (pngBase64 === undefined) {
+			throw new Failure("image_not_found", "This screenshot is missing.");
+		}
+		return pngBase64;
+	}
+
+	/** Keeps a thumbnail for the next time, unless its remark went meanwhile. */
+	async function keepThumbnail(address: string, id: string, thumbnail: string) {
+		const site = siteOf(address);
+		await store.exclusive(site, async () => {
+			const { remarks } = await store.site(site);
+			if (remarks.some((remark) => remark.id === id)) {
+				await store.saveThumbnail(id, thumbnail);
+			}
+		});
+	}
+
 	return {
 		addRemark(
 			address: string,
@@ -333,13 +354,7 @@ export function createReviews({ callNative, newId, now, store }: Dependencies) {
 			});
 		},
 
-		async image({ id }: { id: string }): Promise<string> {
-			const image = await store.image(id);
-			if (image === undefined) {
-				throw new Failure("image_not_found", "This screenshot is missing.");
-			}
-			return image;
-		},
+		image,
 
 		restoreRemark(address: string, { id }: { id: string }) {
 			return change(address, (stored) => {
@@ -389,6 +404,21 @@ export function createReviews({ callNative, newId, now, store }: Dependencies) {
 					? { ...stored, send: { phase: "idle" } }
 					: stored;
 			});
+		},
+
+		/** A remark's screenshot at the size the panel shows, made from the saved one the first time. */
+		async thumbnail(address: string, { id }: { id: string }): Promise<string> {
+			const kept = await store.thumbnail(id);
+			if (kept !== undefined) {
+				return kept;
+			}
+			// One at a time, since each one decodes a whole screenshot.
+			const thumbnail = await store.exclusive("thumbnails", async () =>
+				makeThumbnail(await image({ id })),
+			);
+			// One that can't be kept, say when the storage is full, still shows, and is made again the next time.
+			await keepThumbnail(address, id, thumbnail).catch(() => {});
+			return thumbnail;
 		},
 	};
 }

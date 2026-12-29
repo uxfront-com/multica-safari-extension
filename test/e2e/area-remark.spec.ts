@@ -16,7 +16,7 @@ import {
 	selectText,
 	test,
 } from "./extension.js";
-import { pixelsOf } from "./pixels.js";
+import { farthestFrom, JPEG_SHIFT, pixelsOf } from "./pixels.js";
 
 const FIELD = { name: "Comment on the area" };
 
@@ -34,14 +34,19 @@ async function savedAreas(page: Page) {
 	});
 }
 
-for (const scale of [1, 2]) {
-	test.describe(`at scale ${scale}`, () => {
+for (const [scale, type] of [
+	[1, "png"],
+	[2, "png"],
+	[2, "jpeg"],
+] as const) {
+	test.describe(`at scale ${scale}, from a ${type}`, () => {
 		test.use({ deviceScaleFactor: scale });
 
 		test("saves exactly the area drawn on a scrolled page, without the interface", async ({
 			extension,
 			page,
 		}) => {
+			extension.captureType = type;
 			await page.goto(LOCAL);
 			// The target sits under the toolbar and the open sidebar, and holds marked text of its own colour.
 			await page.evaluate(() => {
@@ -62,11 +67,11 @@ for (const scale of [1, 2]) {
 				area: { height: 580, width: 1080, x: 110, y: 610 },
 				comment: "Too red",
 			});
-			expect(await pixelsOf(page, saved?.image ?? "")).toEqual({
-				colors: ["255,0,0"],
-				height: 580 * scale,
-				width: 1080 * scale,
-			});
+			const { colors, height, width } = await pixelsOf(page, saved?.image ?? "");
+			expect({ height, width }).toEqual({ height: 580 * scale, width: 1080 * scale });
+			expect(farthestFrom([255, 0, 0], colors)).toBeLessThanOrEqual(
+				type === "jpeg" ? JPEG_SHIFT : 0,
+			);
 			expect((await markedText(page)).marks).toEqual(["2 for 1"]);
 			await expect(page.getByRole("region", { name: "Remarks" })).toBeVisible();
 		});

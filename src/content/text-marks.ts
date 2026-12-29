@@ -1,5 +1,6 @@
 import type { Remark } from "../shared/messages.js";
 import { findQuote, readPage } from "./quote.js";
+import type { PageText } from "./quote.js";
 
 const MARK = "multica-review";
 const CURRENT = "multica-review-current";
@@ -8,6 +9,12 @@ const STYLES = `
 ::highlight(${MARK}) { background-color: #a4dded; color: #10242d; }
 ::highlight(${CURRENT}) { background-color: #0b6e8f; color: #fff; }
 `;
+
+interface Mark {
+	range: Range;
+	/** What the range held when it was found, with any hidden text in it. */
+	text: string;
+}
 
 export type TextMarks = ReturnType<typeof createTextMarks>;
 
@@ -18,7 +25,7 @@ export function createTextMarks() {
 	const marks = new Highlight();
 	const current = new Highlight();
 	current.priority = 1;
-	let ranges = new Map<string, Range>();
+	let found = new Map<string, Mark>();
 
 	function show() {
 		CSS.highlights.set(MARK, marks);
@@ -30,7 +37,7 @@ export function createTextMarks() {
 
 	return {
 		hide,
-		rangeOf: (id: string) => ranges.get(id),
+		rangeOf: (id: string) => found.get(id)?.range,
 		remove() {
 			hide();
 			document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => sheet !== styles);
@@ -47,29 +54,37 @@ export function createTextMarks() {
 		},
 		show,
 		/**
-		 * Finds each text remark's quote on the page as it is now, and marks it. A mark that's still right stays
-		 * untouched, since WebKit can drop one from the screen for a moment when it's removed and added again.
+		 * Marks each text remark's quote on the page as it is now. A mark that's still right stays untouched, since
+		 * WebKit can drop one from the screen for a moment when it's removed and added again. The page is only read
+		 * when a quote has none.
 		 */
 		update(remarks: ReadonlyArray<Remark>) {
-			const texts = remarks.filter((remark) => remark.kind === "text");
-			const page = texts.length > 0 ? readPage() : undefined;
-			const found = new Map<string, Range>();
-			for (const remark of texts) {
-				const range = page && findQuote(page, remark);
+			let page: PageText | undefined;
+			const next = new Map<string, Mark>();
+			for (const remark of remarks) {
+				if (remark.kind !== "text") {
+					continue;
+				}
+				const before = found.get(remark.id);
+				if (before && isRight(before)) {
+					next.set(remark.id, before);
+					continue;
+				}
+				page ??= readPage();
+				const range = findQuote(page, remark);
 				if (range) {
-					const before = ranges.get(remark.id);
-					found.set(remark.id, before && isSame(before, range) ? before : range);
+					next.set(remark.id, { range, text: range.toString() });
 				}
 			}
-			for (const [id, range] of ranges) {
-				if (found.get(id) !== range) {
-					marks.delete(range);
+			for (const [id, mark] of found) {
+				if (next.get(id) !== mark) {
+					marks.delete(mark.range);
 				}
 			}
-			for (const range of found.values()) {
+			for (const { range } of next.values()) {
 				marks.add(range);
 			}
-			ranges = found;
+			found = next;
 		},
 	};
 }
@@ -79,11 +94,6 @@ function hide() {
 	CSS.highlights.delete(CURRENT);
 }
 
-function isSame(one: Range, other: Range): boolean {
-	return (
-		one.startContainer === other.startContainer &&
-		one.startOffset === other.startOffset &&
-		one.endContainer === other.endContainer &&
-		one.endOffset === other.endOffset
-	);
-}
+/** Whether a mark still holds the text it was made on, and shows. */
+const isRight = ({ range, text }: Mark) =>
+	range.toString() === text && range.getClientRects().length > 0;

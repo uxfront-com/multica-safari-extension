@@ -73,32 +73,61 @@ export function nameOf({ role, selector, text }: ElementSubject): string {
 	return [role, text && `“${text}”`].filter((part) => part !== "").join(" ") || selector;
 }
 
+/** Finds an element again on the page as it is now. */
+export const findElement = (subject: ElementSubject): Element | undefined =>
+	findElements([subject])[0];
+
 /**
- * Finds an element again on the page as it is now. Its selector alone can point at another element once a list
- * changed, so one that also has its role and text goes first.
+ * Finds each element again on the page as it is now, in the order they're given. A selector alone can point at
+ * another element once a list changed, so an element that also has the role and the text goes first.
  */
-export function findElement({ role, selector, text }: ElementSubject): Element | undefined {
-	const selected = select(selector).at(0);
-	const hasRole = selected !== undefined && roleOf(selected) === role;
-	if (hasRole && textOf(selected) === text) {
-		return selected;
+export function findElements(subjects: ReadonlyArray<ElementSubject>): Array<Element | undefined> {
+	const readText = createTextReader();
+	const looks = subjects.map(({ role, selector, text }) => {
+		const selected = select(selector).at(0);
+		const fallback = selected && roleOf(selected) === role ? selected : undefined;
+		const isSure = fallback !== undefined && readText(fallback) === text;
+		return { alike: new Array<Element>(), fallback, isSure, role, start: startOf(text), text };
+	});
+	const wanted = looks.filter(({ isSure, text }) => !isSure && text !== "");
+	// One walk for all of them, since a page can have thousands of elements.
+	for (const element of wanted.length > 0 ? document.body.querySelectorAll("*") : []) {
+		const role = roleOf(element);
+		const sameRole = wanted.filter((look) => look.role === role);
+		if (sameRole.length === 0) {
+			continue;
+		}
+		// Reading what's visible is slow, so this leaves out most of the page first.
+		const content = withoutSpace(labelOf(element) ?? element.textContent);
+		for (const { alike, start, text } of sameRole) {
+			if (content.includes(start) && readText(element) === text) {
+				alike.push(element);
+			}
+		}
 	}
-	return (text === "" ? undefined : findByText(role, text)) ?? (hasRole ? selected : undefined);
+	return looks.map(({ alike, fallback, isSure }) =>
+		isSure ? fallback : (outermost(alike) ?? fallback),
+	);
 }
 
-/** The one element with this role and text. Several alike can't be told apart, so they give none. */
-function findByText(role: string, text: string): Element | undefined {
-	const start = withoutSpace(text).slice(0, LONGEST_TEXT / 4);
-	const found = [...document.body.querySelectorAll("*")].filter(
-		(element) =>
-			roleOf(element) === role &&
-			// Reading what's visible is slow, so this leaves out most of the page first.
-			withoutSpace(labelOf(element) ?? element.textContent).includes(start) &&
-			textOf(element) === text,
-	);
-	const [first] = found;
-	return first && found.every((element) => first.contains(element)) ? first : undefined;
+/** Reads each element's text once at most, since that lays the page out. */
+function createTextReader(): (element: Element) => string {
+	const texts = new Map<Element, string>();
+	return (element) => {
+		const text = texts.get(element) ?? textOf(element);
+		texts.set(element, text);
+		return text;
+	};
 }
+
+/** The one that holds all the others. Several apart can't be told from each other, so they give none. */
+function outermost(alike: ReadonlyArray<Element>): Element | undefined {
+	const [first] = alike;
+	return first && alike.every((element) => first.contains(element)) ? first : undefined;
+}
+
+/** The start of a text, without the white space that can differ in the page's own HTML. */
+const startOf = (text: string) => withoutSpace(text).slice(0, LONGEST_TEXT / 4);
 
 const withoutSpace = (text: string) => text.replaceAll(/\s+/g, "");
 

@@ -11,7 +11,7 @@ interface Piece {
 }
 
 /** The page's visible text without its white space, which changes with the layout and not the meaning. */
-interface PageText {
+export interface PageText {
 	text: string;
 	pieces: Array<Piece>;
 }

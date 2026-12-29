@@ -65,6 +65,7 @@ const imageKey = (remarkId: string) => `image:${remarkId}`;
 const selectionKey = (tabId: number) => `selection:${tabId}`;
 const settingsKey = (site: string) => `settings:${site}`;
 const siteKey = (site: string) => `site:${site}`;
+const thumbnailKey = (remarkId: string) => `thumbnail:${remarkId}`;
 
 /** Each site's remarks, choice and settings, and the remarks' screenshots. */
 export function createStore(area: StorageArea) {
@@ -96,7 +97,9 @@ export function createStore(area: StorageArea) {
 		choice: (site: string) => readItem(area, choiceKey(site), isChoice),
 		exclusive,
 		image: (remarkId: string) => readItem(area, imageKey(remarkId), isString),
-		removeImages: (remarkIds: ReadonlyArray<string>) => area.remove(remarkIds.map(imageKey)),
+		/** Removes the remarks' screenshots, with their thumbnails. */
+		removeImages: (remarkIds: ReadonlyArray<string>) =>
+			area.remove(remarkIds.flatMap((id) => [imageKey(id), thumbnailKey(id)])),
 		/** Removes the records an earlier version left for some pages. */
 		removePages: (addresses: ReadonlyArray<string>) =>
 			area.remove(addresses.map((address) => PAGE_PREFIX + address)),
@@ -123,6 +126,8 @@ export function createStore(area: StorageArea) {
 		/** With a choice, both are saved in one write, so the labels always belong to its workspace. */
 		saveSite: (site: string, stored: StoredSite, choice?: Choice) =>
 			area.set({ [siteKey(site)]: stored, ...(choice && { [choiceKey(site)]: choice }) }),
+		saveThumbnail: (remarkId: string, pngBase64: string) =>
+			area.set({ [thumbnailKey(remarkId)]: pngBase64 }),
 		settings,
 		site: async (site: string): Promise<StoredSite> =>
 			(await readItem(area, siteKey(site), isStoredSite)) ?? {
@@ -130,6 +135,7 @@ export function createStore(area: StorageArea) {
 				send: { phase: "idle" },
 				titles: {},
 			},
+		thumbnail: (remarkId: string) => readItem(area, thumbnailKey(remarkId), isString),
 	};
 }
 
