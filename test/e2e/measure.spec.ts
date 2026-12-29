@@ -57,6 +57,16 @@ for (const presence of ["found", "gone", "alike"] as const) {
 	});
 }
 
+/** Counts the requests that the background script hasn't answered yet. */
+const COUNT_UNANSWERED = `{
+	globalThis.unanswered = 0;
+	const send = toBackground;
+	globalThis.toBackground = async (request) => {
+		unanswered += 1;
+		try { return await send(request); } finally { unanswered -= 1; }
+	};
+}`;
+
 /** Notes when the comment box can be typed in, and when its screenshot is drawn, after the pointer goes up. */
 const WATCH = `globalThis.times = {};
 addEventListener("pointerup", () => {
@@ -93,6 +103,7 @@ test.describe("a comment on an area", () => {
 			}, image);
 			await page.addInitScript({ content: WATCH });
 			await page.goto(LOCAL);
+			await page.evaluate(COUNT_UNANSWERED);
 			await extension.clickButton();
 			const box = page.getByRole("textbox", { name: "Comment on the area" });
 			const tries: Array<{ box: number; screenshot: number }> = [];
@@ -105,6 +116,8 @@ test.describe("a comment on an area", () => {
 				tries.push(await page.evaluate<{ box: number; screenshot: number }>("times"));
 				await page.keyboard.press("Escape");
 				await expect(box).toHaveCount(0);
+				// The full picture is still being encoded, and would hold up the next try.
+				await page.waitForFunction("unanswered === 0");
 			}
 			tell(
 				`${name} area: box ${median(tries.map((each) => each.box))} ms, screenshot ${median(tries.map((each) => each.screenshot))} ms`,

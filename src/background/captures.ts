@@ -5,8 +5,10 @@ import { Failure } from "./failure.js";
 /** A picture of the whole window, and the area of it that was asked for. */
 interface Capture {
 	area: Area;
+	dataUrl: string;
 	id: string;
-	image: Promise<ImageBitmap>;
+	/** The decoded picture, from when it's first asked for. Decoding it sooner would hold up the comment. */
+	image?: Promise<ImageBitmap>;
 	viewportWidth: number;
 }
 
@@ -25,11 +27,19 @@ export function createCaptures(newId: () => string) {
 	function drop(tabId: number) {
 		const capture = held.get(tabId);
 		held.delete(tabId);
-		// Whoever asked for an image that can't be decoded was told so.
-		capture?.image.then(
+		capture?.image?.then(
 			(image) => image.close(),
+			// Whoever asked for the image was told that it can't be decoded.
 			() => {},
 		);
+	}
+
+	/** Draws the area at a size, or at its full resolution. */
+	async function draw(capture: Capture, size?: Size): Promise<string> {
+		capture.image ??= decodeImage(capture.dataUrl);
+		const image = await capture.image;
+		const crop = cropArea(capture.area, capture.viewportWidth, image);
+		return drawPart(image, crop, size ?? crop);
 	}
 
 	return {
@@ -38,19 +48,14 @@ export function createCaptures(newId: () => string) {
 		hold(tabId: number, dataUrl: string, area: Area, viewportWidth: number): string {
 			drop(tabId);
 			const id = newId();
-			const image = decodeImage(dataUrl);
-			// The picture is asked for later, and a failure waits for it.
-			image.catch(() => {});
-			held.set(tabId, { area, id, image, viewportWidth });
+			held.set(tabId, { area, dataUrl, id, viewportWidth });
 			return id;
 		},
 		/** The area at its full resolution. The capture is gone after it. */
 		async picture(tabId: number, id: string): Promise<string> {
 			const capture = find(tabId, id);
 			try {
-				const image = await capture.image;
-				const crop = cropArea(capture.area, capture.viewportWidth, image);
-				return await drawPart(image, crop, crop);
+				return await draw(capture);
 			} finally {
 				// The tab may have taken another one meanwhile.
 				if (held.get(tabId) === capture) {
@@ -58,10 +63,7 @@ export function createCaptures(newId: () => string) {
 				}
 			}
 		},
-		async preview(tabId: number, id: string, size: Size): Promise<string> {
-			const { area, image, viewportWidth } = find(tabId, id);
-			const decoded = await image;
-			return drawPart(decoded, cropArea(area, viewportWidth, decoded), size);
-		},
+		preview: async (tabId: number, id: string, size: Size): Promise<string> =>
+			draw(find(tabId, id), size),
 	};
 }
