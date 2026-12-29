@@ -59,6 +59,21 @@ for (const [presence, limit] of [
 	});
 }
 
+test.describe("when another page opened a remark of this one", () => {
+	test.use({ stored: busyRemarks("gone") });
+
+	test("looks for it at every check", async ({ extension, page }) => {
+		await page.addInitScript({ content: COUNTER });
+		await openBusyPage(page);
+		await page.evaluate(() => toBackground({ id: "r0", type: "keepSelection" }));
+		await extension.clickButton();
+		await page.waitForTimeout(4500);
+		// A search has 2 walks, one for texts and one for elements. With waits in between, there'd be 3 searches.
+		const counted = await page.evaluate<{ walks: number }>("counted");
+		expect(counted.walks).toBeGreaterThan(8);
+	});
+});
+
 test("looks less often for what an open comment was about", async ({ extension, page }) => {
 	await page.addInitScript({ content: COUNTER });
 	await openBusyPage(page);
