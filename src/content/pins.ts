@@ -127,9 +127,9 @@ export function createPins(textMarks: TextMarks, covers: () => Covers, open: (id
 				}
 			}
 		},
-		/** Whether what a remark is about is on the page, also when it's hidden. */
-		has: ({ id, kind }: Remark) =>
-			kind === "area" || (kind === "text" ? textMarks.rangeOf(id) !== undefined : hasElement(id)),
+		/** Whether what a remark is about is found for sure, also when it's hidden. */
+		isSure: ({ id, kind }: Remark) =>
+			kind === "area" || (kind === "text" ? textMarks.isSure(id) : hasElement(id)),
 		/** Ties a remark that was just made to its own element, which may look like others. */
 		know(id: string, known: Element) {
 			elements.set(id, known);

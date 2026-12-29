@@ -1146,12 +1146,12 @@ export function showInterface(request: Ask): Interface {
 		}
 	}
 
-	/** Finds what this page's remarks are about, as the page is now. Only what's lost is looked for. */
+	/** Finds what this page's remarks are about, as the page is now. Only what's lost is looked for, and a quote among other words. */
 	function findRemarks() {
 		const here = view.remarks.filter(onThisPage);
 		textMarks.update(here);
 		pins.find(here);
-		checksToSearch = here.every(pins.has) ? 0 : CHECKS_BETWEEN_SEARCHES;
+		checksToSearch = here.every(pins.isSure) ? 0 : CHECKS_BETWEEN_SEARCHES;
 	}
 
 	function findAgain() {
@@ -1159,6 +1159,8 @@ export function showInterface(request: Ask): Interface {
 		// A remark that this page was opened for doesn't wait.
 		if (contentChanged && (checksToSearch === 0 || arriving)) {
 			contentChanged = false;
+			// The panel says which remarks are still on the page.
+			pageChanged = true;
 			findRemarks();
 			const comment = comments.open();
 			if (comment?.place && isGone(comment.place)) {

@@ -1,5 +1,5 @@
 import type { Remark } from "../shared/messages.js";
-import { findQuote, readPage } from "./quote.js";
+import { findQuote, hasSurroundings, readPage } from "./quote.js";
 import type { PageText } from "./quote.js";
 
 const MARK = "multica-review";
@@ -14,6 +14,8 @@ interface Mark {
 	range: Range;
 	/** What the range held when it was found, with any hidden text in it. */
 	text: string;
+	/** Whether it's among the words that surrounded the quote. If not, the right copy may still come. */
+	isSure: boolean;
 }
 
 export type TextMarks = ReturnType<typeof createTextMarks>;
@@ -37,6 +39,7 @@ export function createTextMarks() {
 
 	return {
 		hide,
+		isSure: (id: string) => found.get(id)?.isSure === true,
 		rangeOf: (id: string) => found.get(id)?.range,
 		remove() {
 			hide();
@@ -56,7 +59,7 @@ export function createTextMarks() {
 		/**
 		 * Marks each text remark's quote on the page as it is now. A mark that's still right stays untouched, since
 		 * WebKit can drop one from the screen for a moment when it's removed and added again. The page is only read
-		 * when a quote has none.
+		 * when a quote has none, or one that isn't among the words it was.
 		 */
 		update(remarks: ReadonlyArray<Remark>) {
 			let page: PageText | undefined;
@@ -66,19 +69,22 @@ export function createTextMarks() {
 					continue;
 				}
 				const before = found.get(remark.id);
-				if (before && isRight(before)) {
-					next.set(remark.id, before);
+				const isRight = before !== undefined && holdsItsText(before);
+				if (isRight && hasSurroundings(before.range, remark)) {
+					next.set(remark.id, { ...before, isSure: true });
 					continue;
 				}
 				page ??= readPage();
-				const range = findQuote(page, remark);
-				if (range) {
-					next.set(remark.id, { range, text: range.toString() });
+				const best = findQuote(page, remark);
+				if (best) {
+					const range = isRight && isSame(before.range, best) ? before.range : best;
+					const isSure = hasSurroundings(range, remark);
+					next.set(remark.id, { isSure, range, text: range.toString() });
 				}
 			}
-			for (const [id, mark] of found) {
-				if (next.get(id) !== mark) {
-					marks.delete(mark.range);
+			for (const [id, { range }] of found) {
+				if (next.get(id)?.range !== range) {
+					marks.delete(range);
 				}
 			}
 			for (const { range } of next.values()) {
@@ -95,5 +101,14 @@ function hide() {
 }
 
 /** Whether a mark still holds the text it was made on, and shows. */
-const isRight = ({ range, text }: Mark) =>
+const holdsItsText = ({ range, text }: Mark) =>
 	range.toString() === text && range.getClientRects().length > 0;
+
+function isSame(one: Range, other: Range): boolean {
+	return (
+		one.startContainer === other.startContainer &&
+		one.startOffset === other.startOffset &&
+		one.endContainer === other.endContainer &&
+		one.endOffset === other.endOffset
+	);
+}
